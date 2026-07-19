@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "description": "BWS-metadata voor de Kan Automotive runtimeconfiguratie. Bevat uitsluitend secret-ID's en geen waarden.",
+  "secrets": {
+    "NEXT_PUBLIC_SUPABASE_URL": {
+      "id": "4ddc6475-a9b4-4501-87ac-b4680164d90d",
+      "classification": "public-client"
+    },
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": {
+      "id": "8f818f50-66b2-4e5a-b771-b4680162d443",
+      "classification": "public-client"
+    },
+    "GEMINI_API_KEY": {
+      "id": "575bd824-8cb7-4527-b49c-b483011fedd5",
+      "classification": "server-secret"
+    }
+  },
+  "profiles": {
+    "dev": {
+      "command": ["bun", "run", "dev", "--", "--hostname", "127.0.0.1", "--port", "3847"],
+      "allow": ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "GEMINI_API_KEY"]
+    },
+    "build": {
+      "command": ["bun", "run", "build"],
+      "allow": ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "GEMINI_API_KEY"]
+    }
+  }
+}

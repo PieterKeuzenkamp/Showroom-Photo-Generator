@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.vercel/
+.firebase/
+firebase-debug.log*
+bun-error.log
+*.pem
+*.key
+*.tsbuildinfo

@@ -1,0 +1,73 @@
+## 2026-07-19 — Nieuwe projectintake en validatie
+
+### Goal
+
+De aangeleverde Smart Cardealer Studio als veilig, reproduceerbaar intern project opleveren, lokaal werkend controleren en voorbereiden op een tenant-specifieke koppeling met Kan Automotive.
+
+### Scope
+
+- In scope:
+  - nieuw git-project in de werkfolder;
+  - projectguardrails, CI, plan en worklog;
+  - dependency-, lint-, type-, build- en browsercheck;
+  - hardcoded Kan-branding uit generieke generatie-instructies verwijderen;
+  - externe integraties en minimale machtigingen inventariseren;
+  - interne Obsidian-projectregistratie op naam van Pieter Keuzenkamp;
+  - Supabase-doelproject ontdekken en koppeling veilig activeren;
+  - Gemini server-side via BWS koppelen en met AVIF-invoer controleren.
+- Out of scope:
+  - productie-deployment of DNS-wijzigingen;
+  - betaalde Supabase-projectaanmaak zonder kostenbevestiging;
+  - productiehardening van de bestaande Kan Automotive-database buiten deze app;
+
+### Functional Requirements
+
+- [x] De app installeert en bouwt reproduceerbaar.
+- [x] De app start lokaal en de hoofdpagina rendert zonder fatale browserfouten.
+- [x] Een ontbrekende Gemini-sleutel levert een duidelijke, veilige fout op.
+- [x] De generatieroute ondersteunt willekeurige autobedrijven en noemt Kan Automotive niet hardcoded.
+- [x] JPEG, PNG, WebP en AVIF worden veilig als invoer verwerkt.
+- [x] Secrets en lokale buildartefacten zijn uitgesloten van git.
+- [x] Supabase-target en koppelmethode zijn expliciet gedocumenteerd.
+- [x] Het interne projectdossier staat in de Obsidian-vault met Pieter als klant/eigenaar.
+
+### Technical Plan
+
+- [x] Bron-ZIP, runtimeversies en bestaande integraties inspecteren.
+- [x] Git-repository initialiseren.
+- [x] `AGENTS.md`, plan en worklog toevoegen.
+- [x] Dependencyversies en scripts herstellen/pinnen waar nodig.
+- [x] Serverroute valideren en tenant-neutraal maken.
+- [x] Google/Firebase-machtigingen en clientconfiguratie begrenzen.
+- [x] Supabase Auth en Gemini-runtime via allowlisted BWS-secret-ID's koppelen.
+- [x] AVIF server-side naar een door Gemini ondersteund PNG-formaat normaliseren.
+- [x] CI- en securitydocumentatie toevoegen.
+- [x] Gevalideerde projectmap naar de werkfolder synchroniseren.
+- [x] Interne Obsidian-projectregistratie toevoegen.
+
+### Verification
+
+- [x] `bun install --frozen-lockfile`
+- [x] `bun run test:bws`
+- [x] `bun run lint` (0 errors; 9 bestaande `img`-optimalisatiewaarschuwingen)
+- [x] `bun run typecheck`
+- [x] `bun run build`
+- [x] `bun run build:kan` met drie allowlisted BWS-records
+- [x] lokale HTTP-, health- en browsercheck
+- [x] echte Gemini-smoketest met AVIF-invoer (HTTP 200)
+- [x] `git status --short` beoordeeld
+
+### Risks
+
+- De pilot gebruikt Pieter's bestaande interne SmartOS Gemini-secret rechtstreeks uit BWS; voor klantisolatie op schaal is later een tenant-specifieke sleutel aan te raden.
+- De bestaande Kan-Supabase-installatie heeft pre-existente security-advisorbevindingen. De studio leest daarom nog geen databasetabellen.
+- Echte Gemini-beeldgeneratie is betaald; de interface toont de actuele USD-richtprijzen en geen onjuiste free-tierclaim.
+- Productie-deployment, domein, monitoring en rate limiting zijn nog niet ingericht.
+
+### Handoff Notes
+
+- Branch: `main`
+- Commit: wordt als veilige, volledige projectbaseline op `main` vastgelegd.
+- Supabase: `vsbjglueyaozlmpsejgo`, uitsluitend Auth in deze app.
+- Runtime: `bun run dev:kan` op `http://127.0.0.1:3847` met BWS-injectie.
+- Volgende productiestap: eigen deployment- en rate-limitplan; databasehardening als afzonderlijke taak.

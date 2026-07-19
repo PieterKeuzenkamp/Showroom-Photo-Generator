@@ -1,0 +1,49 @@
+# Smart Cardealer Studio
+
+Interne, tenant-neutrale studio voor het optimaliseren van occasionfoto's met Gemini 3.1 Flash Image. Kan Automotive is de eerste gekoppelde tenant, maar merknaam, achtergronden en kentekenplaathouder worden door de gebruiker aangeleverd.
+
+Ondersteunde invoerformaten: JPEG, PNG, WebP en AVIF. Omdat Gemini AVIF niet rechtstreeks als beeldinvoer ondersteunt, converteert de server AVIF gecontroleerd naar PNG voordat de aanvraag wordt verstuurd.
+
+## Lokaal starten
+
+Vereisten: Bun 1.3+ en Node.js 20+.
+
+```bash
+bun install --frozen-lockfile
+cp .env.example .env.local
+bun run dev
+```
+
+Open daarna `http://localhost:3000`. Voor echte beeldgeneratie moet `GEMINI_API_KEY` server-side zijn ingesteld. Zonder sleutel blijft de interface bruikbaar, maar retourneert `/api/generate` bewust een veilige `503`.
+
+## Kan Automotive via BWS
+
+De publieke Supabase URL en browser-key worden tijdens het starten rechtstreeks uit Bitwarden Secrets Manager geïnjecteerd. Ze worden niet naar `.env.local` geschreven.
+
+```bash
+export BWS_ACCESS_TOKEN="..."
+bun run bws:doctor
+bun run dev:kan
+```
+
+`dev:kan` draait vast op `http://127.0.0.1:3847`. De BWS-manifestgegevens staan in `config/bws-kan-automotive.json`; alleen allowlisted secret-ID's en geen secretwaarden staan in git. De server-side Gemini-sleutel en de publieke Kan-Supabase-configuratie worden elk rechtstreeks via hun bestaande BWS-record geladen.
+
+## Kwaliteitschecks
+
+```bash
+bun run test:bws
+bun run check
+bun run build:kan
+```
+
+`check` voert lint, typecontrole en een productiebuild uit. CI draait dezelfde basiscontroles bij pushes en pull requests.
+
+## Integraties en grenzen
+
+- Supabase Auth verzorgt Google-login voor de Kan-tenant.
+- Alleen `drive.file` en `gmail.send` worden als aanvullende Google-scopes gevraagd.
+- De app leest of wijzigt geen Kan Automotive-databasetabellen.
+- Gemini-sleutels horen uitsluitend server-side of in BWS; nooit in browsercode of git.
+- Een productie-deployment en een aparte GitHub-remote vallen buiten deze lokale oplevering.
+
+Zie [SECURITY.md](SECURITY.md) en [.ai/plan.md](.ai/plan.md) voor guardrails, verificatie en openstaande risico's.

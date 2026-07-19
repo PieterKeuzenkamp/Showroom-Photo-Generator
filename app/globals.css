@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: Outfit, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* Hide Google Translate attribution, frame, banner and make it extremely clean without hiding the dropdown */
+iframe.skiptranslate,
+.goog-te-banner-frame,
+.goog-te-banner {
+  display: none !important;
+}
+
+body {
+  top: 0px !important;
+  position: static !important;
+}
+
+#google_translate_element select {
+  background-color: transparent !important;
+  border: none !important;
+  color: #334155 !important; /* text-slate-700 */
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  outline: none !important;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+#google_translate_element .goog-te-gadget {
+  font-size: 0 !important;
+  color: transparent !important;
+}
+
+#google_translate_element .goog-te-gadget span {
+  display: none !important;
+}
+
+/* Hide translate tooltips and highlights on hover */
+.goog-tooltip, 
+.goog-tooltip:hover,
+#goog-gt-tt {
+  display: none !important;
+}
+
+.goog-text-highlight {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
