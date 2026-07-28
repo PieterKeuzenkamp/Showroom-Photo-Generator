@@ -35,6 +35,16 @@ bun run dev:kan
 
 `dev:kan` draait vast op `http://127.0.0.1:3847`. De BWS-manifestgegevens staan in `config/bws-kan-automotive.json`; alleen allowlisted secret-ID's en geen secretwaarden staan in git. De server-side Gemini-sleutel en de publieke Kan-Supabase-configuratie worden elk rechtstreeks via hun bestaande BWS-record geladen.
 
+## Productie: Kan Automotive
+
+De live studio staat op `https://fotos.kan-automotive.nl` als statische Next-export met een kleine PHP-generatiegateway op dezelfde Hostinger-webspace. De Gemini-sleutel staat uitsluitend in een bestand buiten de webroot; iedere generatieaanvraag vereist een geldige Supabase-sessie-JWT. Daardoor is de sleutel niet vanuit browsercode of een anonieme HTTP-call te gebruiken.
+
+```bash
+bun run build:static
+```
+
+Dit maakt een niet-gecommit release-artifact in `deploy/.output/`. De productie-gateway gebruikt `api/generate.php` en `api/health.php`, omdat Hostinger voor dit subdomein geen afzonderlijke Node-runtime aanbiedt. De reguliere lokale Next-routes (`/api/generate` en `/api/health`) blijven beschikbaar voor ontwikkeling.
+
 ## Kwaliteitschecks
 
 ```bash
@@ -51,6 +61,6 @@ bun run build:kan
 - Alleen `drive.file` en `gmail.send` worden als aanvullende Google-scopes gevraagd.
 - De app leest of wijzigt geen Kan Automotive-databasetabellen.
 - Gemini-sleutels horen uitsluitend server-side of in BWS; nooit in browsercode of git.
-- Een productie-deployment en een aparte GitHub-remote vallen buiten deze lokale oplevering.
+- De productieversie draait op `https://fotos.kan-automotive.nl`; productiegebruik vereist een Supabase-login.
 
 Zie [SECURITY.md](SECURITY.md) en [.ai/plan.md](.ai/plan.md) voor guardrails, verificatie en openstaande risico's.

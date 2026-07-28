@@ -91,3 +91,25 @@ Een aparte bewerkingsmodus toevoegen die uitsluitend de kentekenplaathouder op e
 - De Gemini beeldbewerkingslaag genereert opnieuw en kan dus geen binaire pixelidentiteit buiten de plaat beloven. De API-instructie verbiedt expliciet iedere achtergrond-, uitsnede-, perspectief- of voertuigwijziging, zodat behoud visueel het uitgangspunt en acceptatiecriterium is.
 - In de nieuwe modus is een kentekenplaathouder verplicht; een showroomachtergrond is niet nodig.
 - De bestaande showroommodus blijft de standaard en behoudt zijn huidige achtergrondvereiste.
+
+## 2026-07-28 — Productiedeployment fotos.kan-automotive.nl
+
+### Doel
+
+De studio live opleveren op het Kan Automotive-subdomein, met werkende Gemini-generatie en Supabase-login zonder secrets in browsercode of git.
+
+### Uitvoering
+
+- [x] Hostinger-webspace en bestaande runtime geïnventariseerd; dit subdomein heeft geen zelfstandige Node-runtime.
+- [x] Statische Next-export toegevoegd met een productie-PHP-gateway voor generatie en healthcheck.
+- [x] Gemini- en publieke Supabase-configuratie vanuit BWS buiten de webroot geplaatst.
+- [x] Generatie beschermd met een gevalideerde Supabase-sessie-JWT.
+- [x] Supabase redirect allow-list aangevuld met `https://fotos.kan-automotive.nl`.
+- [x] Productiebestanden uitgerold naar `https://fotos.kan-automotive.nl` na een remote backup.
+- [x] Live healthcheck, ongeldige-anonieme aanvraag en geauthenticeerde Gemini end-to-end smoketest uitgevoerd.
+
+### Acceptatie
+
+- [x] `GET /api/health.php` rapporteert Gemini en Supabase geconfigureerd.
+- [x] Een anonieme generatieaanvraag krijgt HTTP 401.
+- [x] Een tijdelijke geauthenticeerde smoketest retourneert HTTP 200 met een gegenereerde afbeelding; het testaccount wordt direct verwijderd.

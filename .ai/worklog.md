@@ -103,3 +103,27 @@ Een modus toevoegen die alleen een kentekenplaathouder op occasionfoto's toepast
 ### Beperking
 
 - Beeldgeneratie kan behoud buiten het plaatgebied zeer strikt instrueren, maar geen pixel-voor-pixel-identieke uitvoer garanderen. Controleer daarom de eerste productieresultaten visueel voordat ze worden gepubliceerd.
+
+## 2026-07-28 — Live deployment Kan Automotive
+
+### Taak
+
+Smart Cardealer Studio live zetten op `fotos.kan-automotive.nl` en de Gemini- en Supabase-verbinding aantoonbaar herstellen.
+
+### Gedaan
+
+- Hostinger-subdomein als statische Next-export uitgerold, omdat daar geen losse Node-runtime beschikbaar is.
+- PHP-gateway onder `api/generate.php` en `api/health.php` toegevoegd; Gemini-secret blijft buiten de webroot.
+- Generatieaanvragen valideren nu de Supabase-gebruiker via `/auth/v1/user`; anonieme calls krijgen HTTP 401.
+- Frontend geeft voor de productie-export het sessie-JWT mee, terwijl lokale Next-ontwikkeling de bestaande routes blijft gebruiken.
+- Supabase Auth redirect allow-list bevat nu `https://fotos.kan-automotive.nl`.
+- Bestaande subdomeininhoud geback-upt naar `/home/u704118243/backups/smart-cardealer-studio/` op de Hostinger-webspace vóór de uitrol.
+
+### Checks
+
+- `bun run test:bws` → 4/4 geslaagd.
+- `bun run typecheck` → geslaagd.
+- `bun run build:static` → geslaagd.
+- Live `GET /api/health.php` → Gemini en Supabase geconfigureerd.
+- Live anonieme `POST /api/generate.php` → HTTP 401.
+- Live geauthenticeerde Gemini-smoketest → HTTP 200 met gegenereerde afbeelding; tijdelijk Supabase-testaccount daarna verwijderd.

@@ -34,6 +34,10 @@ import { motion, AnimatePresence } from "motion/react";
 import type { Session, User } from "@supabase/supabase-js";
 import { hasSupabaseConfig, supabase } from "@/lib/supabase";
 
+const generationRequiresAuth = process.env.NEXT_PUBLIC_GENERATION_REQUIRES_AUTH === "true";
+const generationEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/generate.php" : "/api/generate";
+const healthEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/health.php" : "/api/health";
+
 const GOOGLE_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/drive.file",
   "https://www.googleapis.com/auth/gmail.send",
@@ -170,6 +174,7 @@ export default function AutoShowroomPage() {
   // Google OAuth via Supabase Auth
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [authAccessToken, setAuthAccessToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
 
   // Google Drive & Gmail Actions states
@@ -209,7 +214,7 @@ export default function AutoShowroomPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch("/api/health", { cache: "no-store", signal: controller.signal })
+    void fetch(healthEndpoint, { cache: "no-store", signal: controller.signal })
       .then((response) => response.json())
       .then((health) => setImageApiConfigured(Boolean(health.imageGenerationConfigured)))
       .catch((healthError) => {
@@ -231,6 +236,7 @@ export default function AutoShowroomPage() {
     const applySession = (session: Session | null) => {
       setUser(session?.user ?? null);
       setToken(session?.provider_token ?? null);
+      setAuthAccessToken(session?.access_token ?? null);
       if (session?.user.email) setRecipientEmail(session.user.email);
     };
 
@@ -308,6 +314,7 @@ export default function AutoShowroomPage() {
     try {
       if (supabase) await supabase.auth.signOut();
       setToken(null);
+      setAuthAccessToken(null);
       setUser(null);
       setDriveFileUrl(null);
       setEmailSent(false);
@@ -592,7 +599,8 @@ export default function AutoShowroomPage() {
       img.onload = () => {
         let width = img.width;
         let height = img.height;
-        if (width <= maxDim && height <= maxDim) {
+        const requiresBrowserConversion = /^data:image\/avif;base64,/i.test(base64Str);
+        if (!requiresBrowserConversion && width <= maxDim && height <= maxDim) {
           resolve(base64Str);
           return;
         }
@@ -752,6 +760,11 @@ export default function AutoShowroomPage() {
       return;
     }
 
+    if (generationRequiresAuth && !authAccessToken) {
+      setError("Log eerst in met Google voordat u afbeeldingen genereert.");
+      return;
+    }
+
     setLoading(true);
     setError("");
     setSuccess(false);
@@ -804,9 +817,12 @@ export default function AutoShowroomPage() {
       const resolvedBg = editMode === "showroom" ? await getBase64Data(backgroundImage) : "";
       const resolvedPlate = await getBase64Data(plateHolderImage);
 
-      const response = await fetch("/api/generate", {
+      const response = await fetch(generationEndpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authAccessToken ? { Authorization: `Bearer ${authAccessToken}` } : {}),
+        },
         body: JSON.stringify({
           carImage: resolvedCar,
           backgroundImage: resolvedBg,
@@ -1152,6 +1168,11 @@ export default function AutoShowroomPage() {
       return;
     }
 
+    if (generationRequiresAuth && !authAccessToken) {
+      setError("Log eerst in met Google voordat u een batch start.");
+      return;
+    }
+
     setIsProcessingBatch(true);
     setError("");
 
@@ -1198,9 +1219,12 @@ export default function AutoShowroomPage() {
         try {
           const resolvedCar = await getBase64Data(itemToProcess.preview);
 
-          const response = await fetch("/api/generate", {
+          const response = await fetch(generationEndpoint, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...(authAccessToken ? { Authorization: `Bearer ${authAccessToken}` } : {}),
+            },
             body: JSON.stringify({
               carImage: resolvedCar,
               backgroundImage: resolvedBg,
@@ -1303,8 +1327,9 @@ export default function AutoShowroomPage() {
   const monthlySavings = manualStudioCost - estimatedMonthlyCost;
 
   // Code snippets for bulk API documentation
-  const curlCode = `curl -X POST "${apiOrigin}/api/generate" \\
+  const curlCode = `curl -X POST "${apiOrigin}${generationEndpoint}" \\
   -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <session-jwt>" \\
   -d '{
     "carImage": "data:image/jpeg;base64,...(base64 van uw occasion)...",
     "backgroundImage": "data:image/jpeg;base64,...(optionele showroom achtergrond)...",
@@ -1314,9 +1339,12 @@ export default function AutoShowroomPage() {
   }'`;
 
   const nodeCode = `const fetchShowroomCar = async () => {
-  const response = await fetch('/api/generate', {
+  const response = await fetch('${generationEndpoint}', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer <session-jwt>'
+    },
     body: JSON.stringify({
       carImage: 'data:image/jpeg;base64,iVBOR...',
       backgroundImage: 'data:image/jpeg;base64,f3xS...',
@@ -1344,8 +1372,9 @@ payload = {
 }
 
 response = requests.post(
-    "${apiOrigin || 'http://localhost:3000'}/api/generate",
-    json=payload
+    "${apiOrigin || 'http://localhost:3000'}${generationEndpoint}",
+    json=payload,
+    headers={"Authorization": "Bearer <session-jwt>"}
 )
 
 data = response.json()
@@ -2615,7 +2644,7 @@ if response.status_code == 200 and data.get("success"):
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 shadow-inner">
                 <div className="flex justify-between text-xs border-b border-slate-200/60 pb-2">
                   <span className="text-slate-500">Method &amp; Endpoint</span>
-                  <span className="font-mono text-emerald-600 font-bold">POST /api/generate</span>
+                  <span className="font-mono text-emerald-600 font-bold">POST {generationEndpoint}</span>
                 </div>
                 <div className="flex justify-between text-xs border-b border-slate-200/60 pb-2">
                   <span className="text-slate-500">Content-Type</span>

@@ -14,6 +14,7 @@
     "bws:doctor": "node scripts/bws-run.mjs doctor",
     "test:bws": "node --test scripts/bws-runtime.test.mjs",
     "smoke:gemini": "node scripts/gemini-smoke.mjs",
+    "build:static": "node scripts/bws-run.mjs static-build",
     "clean": "next clean"
   },
   "dependencies": {

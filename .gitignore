@@ -13,3 +13,4 @@ bun-error.log
 *.pem
 *.key
 *.tsbuildinfo
+deploy/.output/
