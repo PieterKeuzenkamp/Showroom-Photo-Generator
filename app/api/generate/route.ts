@@ -5,6 +5,7 @@ import sharp from "sharp";
 const ALLOWED_IMAGE_SIZES = new Set(["512px", "1K", "2K", "4K"]);
 const ALLOWED_ASPECT_RATIOS = new Set(["1:1", "3:2", "4:3", "16:9", "9:16"]);
 const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+const ALLOWED_EDIT_MODES = new Set(["showroom", "plate-only"]);
 const MAX_BASE64_LENGTH = 28_000_000;
 
 type ParsedImage = { mimeType: string; data: string };
@@ -46,10 +47,16 @@ export async function POST(req: NextRequest) {
       plateHolderImage,  // Base64 string
       imageSize = "1K",  // "1K", "2K", "4K", or "512px"
       aspectRatio = "16:9",
+      editMode = "showroom",
       customPrompt = ""  // Additional user constraints
     } = body;
 
-    if (!ALLOWED_IMAGE_SIZES.has(imageSize) || !ALLOWED_ASPECT_RATIOS.has(aspectRatio)) {
+    if (
+      !ALLOWED_IMAGE_SIZES.has(imageSize) ||
+      !ALLOWED_ASPECT_RATIOS.has(aspectRatio) ||
+      typeof editMode !== "string" ||
+      !ALLOWED_EDIT_MODES.has(editMode)
+    ) {
       return NextResponse.json({ error: "Ongeldige afbeeldingsinstellingen." }, { status: 400 });
     }
 
@@ -60,6 +67,13 @@ export async function POST(req: NextRequest) {
     if (!carImage) {
       return NextResponse.json(
         { error: "Kies of upload een foto van de occasion (auto)." },
+        { status: 400 }
+      );
+    }
+
+    if (editMode === "plate-only" && !plateHolderImage) {
+      return NextResponse.json(
+        { error: "Upload een kentekenplaathouder voor de modus Alleen kentekenplaathouder." },
         { status: 400 }
       );
     }
@@ -138,8 +152,25 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Construct highly detailed instructions for the image editing model
-    const instructionPrompt = `
+    // Construct mode-specific instructions for the image editing model.
+    const instructionPrompt = editMode === "plate-only" ? `
+You are a professional automotive digital studio editor. Your only task is to replace the visible license plate holder on the provided occasion car image.
+
+Required Tasks:
+1. Detect the existing license plate and license plate holder on the vehicle, front or rear according to the supplied camera angle.
+2. Replace only that plate/holder area with the supplied replacement graphic. Preserve the supplied brand name and logo exactly, without inventing another dealer name.
+3. Align the replacement naturally with the bumper perspective, scale, lighting and local shadows.
+
+Absolute preservation rules:
+- Keep the original photo background exactly as it appears. Do not replace, regenerate, clean up, blur or alter the buildings, pavement, trees, sky, people, other vehicles or any other background element.
+- Do not crop, reframe, rotate or change the aspect ratio of the original photo.
+- Keep the vehicle body, paint, reflections, glass, wheels, shadows, camera angle and all details unchanged. Do not add or remove objects.
+- Make no changes outside the immediate license plate and plate holder area.
+
+${customPrompt ? `Additional User Request: ${customPrompt}` : ""}
+
+Return the same occasion photo with only the license plate holder replaced. The result must look realistic and ready for a vehicle listing.
+` : `
 You are a professional automotive digital studio editor. Your job is to edit the provided occasion car image with absolute precision and realism.
 
 Required Tasks:
@@ -195,7 +226,9 @@ Ensure the final result looks highly polished, clean, premium, and ready for a d
     return NextResponse.json({
       success: true,
       image: `data:image/png;base64,${generatedBase64}`,
-      message: "Afbeelding succesvol gegenereerd!"
+      message: editMode === "plate-only"
+        ? "Kentekenplaathouder succesvol toegepast met behoud van de originele achtergrond."
+        : "Afbeelding succesvol gegenereerd!"
     });
 
   } catch (error: unknown) {

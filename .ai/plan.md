@@ -71,3 +71,23 @@ De aangeleverde Smart Cardealer Studio als veilig, reproduceerbaar intern projec
 - Supabase: `vsbjglueyaozlmpsejgo`, uitsluitend Auth in deze app.
 - Runtime: `bun run dev:kan` op `http://127.0.0.1:3847` met BWS-injectie.
 - Volgende productiestap: eigen deployment- en rate-limitplan; databasehardening als afzonderlijke taak.
+
+## 2026-07-28 — Kentekenplaathouder zonder achtergrondwijziging
+
+### Doel
+
+Een aparte bewerkingsmodus toevoegen die uitsluitend de kentekenplaathouder op een occasionfoto vervangt. De originele achtergrond, compositie en auto blijven visueel behouden. De bestaande showroommodus en alle overige functies blijven beschikbaar.
+
+### Uitvoering
+
+- [x] Bestaande enkelvoudige en batchgeneratie, API-route en projectstatus geïnventariseerd.
+- [x] Moduskeuze in de interface toevoegen en de achtergrondinvoer conditioneel maken.
+- [x] API-instructies en validatie voor alleen-kentekenplaathouder toevoegen.
+- [x] API-voorbeelden, statusmeldingen en documentatie bijwerken.
+- [x] Lint, typecontrole en productiebuild uitvoeren.
+
+### Risico en acceptatie
+
+- De Gemini beeldbewerkingslaag genereert opnieuw en kan dus geen binaire pixelidentiteit buiten de plaat beloven. De API-instructie verbiedt expliciet iedere achtergrond-, uitsnede-, perspectief- of voertuigwijziging, zodat behoud visueel het uitgangspunt en acceptatiecriterium is.
+- In de nieuwe modus is een kentekenplaathouder verplicht; een showroomachtergrond is niet nodig.
+- De bestaande showroommodus blijft de standaard en behoudt zijn huidige achtergrondvereiste.

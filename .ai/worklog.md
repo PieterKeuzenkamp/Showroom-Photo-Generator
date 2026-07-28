@@ -78,3 +78,28 @@ Projectbaseline afronden, Kan Automotive koppelen via Supabase/BWS, Gemini activ
 - Branch: `main`.
 - Start Kan-runtime: `bun run dev:kan` met `BWS_ACCESS_TOKEN` in de host-shell.
 - Productie vraagt nog deployment, rate limiting/abuse protection en bij voorkeur een tenant-specifieke Gemini-sleutel.
+
+## 2026-07-28 — Kentekenplaathoudermodus
+
+### Taak
+
+Een modus toevoegen die alleen een kentekenplaathouder op occasionfoto's toepast, zonder een showroomachtergrond te gebruiken of de bestaande functies te verwijderen.
+
+### Gedaan
+
+- Keuze toegevoegd tussen `Showroom + plaathouder` en `Alleen kentekenplaathouder`.
+- In de nieuwe modus is een showroomachtergrond niet nodig, wordt deze niet naar de API verstuurd en is een plaathouder verplicht.
+- Enkelvoudige verwerking en batchverwerking geven `editMode: "plate-only"` mee.
+- Gemini krijgt expliciete behoudregels voor achtergrond, uitsnede, voertuig, perspectief, licht en alle gebieden buiten de plaat.
+- Knoppen, voortgangsteksten, downloadnaam en API-voorbeelden volgen de gekozen modus.
+- README en uitvoeringsplan bijgewerkt.
+
+### Checks
+
+- `bun run test:bws` → 4/4 geslaagd.
+- `bun run check` → lint zonder errors, typecontrole en productiebuild geslaagd; 9 bestaande `img`-waarschuwingen blijven aanwezig.
+- Lokale runtime op `http://127.0.0.1:3848` → hoofdpagina bevat de nieuwe moduslabels; `POST /api/generate` met `editMode: "plate-only"` zonder plaathouder retourneert de verwachte HTTP 400-validatiefout.
+
+### Beperking
+
+- Beeldgeneratie kan behoud buiten het plaatgebied zeer strikt instrueren, maar geen pixel-voor-pixel-identieke uitvoer garanderen. Controleer daarom de eerste productieresultaten visueel voordat ze worden gepubliceerd.

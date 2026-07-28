@@ -2,6 +2,13 @@
 
 Interne, tenant-neutrale studio voor het optimaliseren van occasionfoto's met Gemini 3.1 Flash Image. Kan Automotive is de eerste gekoppelde tenant, maar merknaam, achtergronden en kentekenplaathouder worden door de gebruiker aangeleverd.
 
+De studio heeft twee bewerkingsmodi:
+
+- **Showroom + plaathouder**: vervangt de oorspronkelijke achtergrond door een aangeleverde showroomachtergrond en kan een kentekenplaathouder plaatsen.
+- **Alleen kentekenplaathouder**: stuurt geen showroomachtergrond mee en instrueert Gemini om uitsluitend de kentekenplaathouder te vervangen, met behoud van de originele achtergrond, uitsnede, auto en overige foto-elementen.
+
+Voor de API gebruikt u `editMode: "showroom"` of `editMode: "plate-only"`; in `plate-only` is `plateHolderImage` verplicht.
+
 Ondersteunde invoerformaten: JPEG, PNG, WebP en AVIF. Omdat Gemini AVIF niet rechtstreeks als beeldinvoer ondersteunt, converteert de server AVIF gecontroleerd naar PNG voordat de aanvraag wordt verstuurd.
 
 ## Lokaal starten

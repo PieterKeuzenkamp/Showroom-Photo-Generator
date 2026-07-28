@@ -48,6 +48,8 @@ const IMAGE_PRICING_USD = {
 const getImagePriceUsd = (size: string) =>
   IMAGE_PRICING_USD[size as keyof typeof IMAGE_PRICING_USD] ?? IMAGE_PRICING_USD["1K"];
 
+type EditMode = "showroom" | "plate-only";
+
 interface BatchItem {
   id: string;
   name: string;
@@ -69,6 +71,7 @@ export default function AutoShowroomPage() {
   // Input states
   const [carImage, setCarImage] = useState<string>("");
   const [plateHolderImage, setPlateHolderImage] = useState<string>("");
+  const [editMode, setEditMode] = useState<EditMode>("showroom");
   const [imageSize, setImageSize] = useState<string>("1K");
   const [customPrompt, setCustomPrompt] = useState<string>("");
 
@@ -739,8 +742,13 @@ export default function AutoShowroomPage() {
       return;
     }
 
-    if (!backgroundImage) {
-      setError("Upload eerst een showroom\u2011achtergrond voor de geselecteerde weergave.");
+    if (editMode === "showroom" && !backgroundImage) {
+      setError("Upload eerst een showroom-achtergrond voor de geselecteerde weergave.");
+      return;
+    }
+
+    if (editMode === "plate-only" && !plateHolderImage) {
+      setError("Upload eerst een kentekenplaathouder.");
       return;
     }
 
@@ -748,7 +756,13 @@ export default function AutoShowroomPage() {
     setError("");
     setSuccess(false);
 
-    const steps = [
+    const steps = editMode === "plate-only" ? [
+      "Originele occasionfoto analyseren...",
+      "Bestaande kentekenplaat lokaliseren...",
+      "Nieuwe kentekenplaathouder positioneren...",
+      "Achtergrond en voertuigdetails behouden...",
+      "Lichtinval corrigeren en finaliseren..."
+    ] : [
       "Afbeelding analyseren en segmenteren...",
       "Achtergrond van de occasion nauwkeurig scheiden...",
       "Auto matchen met showroom-perspectief...",
@@ -787,7 +801,7 @@ export default function AutoShowroomPage() {
       };
 
       const resolvedCar = await getBase64Data(carImage);
-      const resolvedBg = await getBase64Data(backgroundImage);
+      const resolvedBg = editMode === "showroom" ? await getBase64Data(backgroundImage) : "";
       const resolvedPlate = await getBase64Data(plateHolderImage);
 
       const response = await fetch("/api/generate", {
@@ -799,6 +813,7 @@ export default function AutoShowroomPage() {
           plateHolderImage: resolvedPlate,
           imageSize,
           aspectRatio: "16:9",
+          editMode,
           customPrompt
         })
       });
@@ -1127,8 +1142,13 @@ export default function AutoShowroomPage() {
       return;
     }
 
-    if (!backgroundImage) {
+    if (editMode === "showroom" && !backgroundImage) {
       setError("Upload eerst een showroom-achtergrond voor de actieve weergave.");
+      return;
+    }
+
+    if (editMode === "plate-only" && !plateHolderImage) {
+      setError("Upload eerst een kentekenplaathouder.");
       return;
     }
 
@@ -1151,7 +1171,7 @@ export default function AutoShowroomPage() {
     };
 
     try {
-      const resolvedBg = await getBase64Data(backgroundImage);
+      const resolvedBg = editMode === "showroom" ? await getBase64Data(backgroundImage) : "";
       const resolvedPlate = await getBase64Data(plateHolderImage);
 
       // Process each item in sequence
@@ -1187,6 +1207,7 @@ export default function AutoShowroomPage() {
               plateHolderImage: resolvedPlate,
               imageSize,
               aspectRatio: "16:9",
+              editMode,
               customPrompt
             })
           });
@@ -1263,7 +1284,7 @@ export default function AutoShowroomPage() {
     if (!resultImage) return;
     const link = document.createElement("a");
     link.href = resultImage;
-    link.download = `occasion_showroom_${imageSize}.png`;
+    link.download = `${editMode === "plate-only" ? "occasion_kentekenplaathouder" : "occasion_showroom"}_${imageSize}.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1287,7 +1308,8 @@ export default function AutoShowroomPage() {
   -d '{
     "carImage": "data:image/jpeg;base64,...(base64 van uw occasion)...",
     "backgroundImage": "data:image/jpeg;base64,...(optionele showroom achtergrond)...",
-    "plateHolderImage": "data:image/jpeg;base64,...(optionele kentekenplaathouder)...",
+    "plateHolderImage": "data:image/jpeg;base64,...(vereist voor plate-only)",
+    "editMode": "plate-only",
     "imageSize": "${imageSize}"
   }'`;
 
@@ -1299,6 +1321,7 @@ export default function AutoShowroomPage() {
       carImage: 'data:image/jpeg;base64,iVBOR...',
       backgroundImage: 'data:image/jpeg;base64,f3xS...',
       plateHolderImage: 'data:image/jpeg;base64,9sDa...',
+      editMode: 'plate-only',
       imageSize: '${imageSize}'
     })
   });
@@ -1316,6 +1339,7 @@ payload = {
     "carImage": "data:image/jpeg;base64,/9j/4AAQSk...",
     "backgroundImage": "data:image/jpeg;base64,mG6e2...",
     "plateHolderImage": "data:image/jpeg;base64,oK89L...",
+    "editMode": "plate-only",
     "imageSize": "${imageSize}"
 }
 
@@ -1599,7 +1623,9 @@ if response.status_code == 200 and data.get("success"):
                             ) : (
                               <Play className="w-4 h-4 fill-white" />
                             )}
-                            {isProcessingBatch ? "Batch Bezig..." : "Start Batch Verwerking"}
+                            {isProcessingBatch
+                              ? "Batch Bezig..."
+                              : editMode === "plate-only" ? "Start Plaathouder Batch" : "Start Batch Verwerking"}
                           </button>
                         )}
                       </div>
@@ -1668,17 +1694,78 @@ if response.status_code == 200 and data.get("success"):
               </div>
             </div>
 
-            {/* STAP 2: Luxe Showroom Achtergrond */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5 shadow-sm">
+            {/* STAP 2: Bewerkingsmodus */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-sm">
               <div className="flex justify-between items-center border-b border-slate-100 pb-3">
                 <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-blue-50 text-xs flex items-center justify-center text-blue-600 border border-blue-100 font-bold">2</span>
-                  Luxe Showroom Achtergrond
+                  Bewerkingsmodus
                 </h3>
-                <span className="text-[10px] uppercase font-bold tracking-wider text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-100">Vereist</span>
+                <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">Kies één</span>
               </div>
 
-              {/* Upload control with mapping checkboxes */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  aria-pressed={editMode === "showroom"}
+                  onClick={() => setEditMode("showroom")}
+                  className={`text-left rounded-lg border p-4 transition-all ${
+                    editMode === "showroom"
+                      ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600"
+                      : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                    <Layers className="w-4 h-4 text-blue-600" />
+                    Showroom + plaathouder
+                  </span>
+                  <span className="block mt-1.5 text-[11px] leading-relaxed text-slate-500">
+                    Vervangt de achtergrond door uw showroom en kan ook een plaathouder plaatsen.
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={editMode === "plate-only"}
+                  onClick={() => setEditMode("plate-only")}
+                  className={`text-left rounded-lg border p-4 transition-all ${
+                    editMode === "plate-only"
+                      ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600"
+                      : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                    <Car className="w-4 h-4 text-blue-600" />
+                    Alleen kentekenplaathouder
+                  </span>
+                  <span className="block mt-1.5 text-[11px] leading-relaxed text-slate-500">
+                    Behoudt de originele occasionfoto en wijzigt alleen de kentekenplaathouder.
+                  </span>
+                </button>
+              </div>
+              <p className="text-[10px] leading-relaxed text-slate-500">
+                In Alleen kentekenplaathouder is geen showroomachtergrond nodig. De AI-instructie verbiedt wijzigingen aan de achtergrond, uitsnede, auto en overige foto-elementen.
+              </p>
+            </div>
+
+            {/* STAP 3: Luxe Showroom Achtergrond */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5 shadow-sm">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-blue-50 text-xs flex items-center justify-center text-blue-600 border border-blue-100 font-bold">3</span>
+                  Luxe Showroom Achtergrond
+                </h3>
+                <span className={`text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full border ${
+                  editMode === "showroom"
+                    ? "text-blue-700 bg-blue-50 border-blue-100"
+                    : "text-slate-500 bg-slate-100 border-slate-200"
+                }`}>
+                  {editMode === "showroom" ? "Vereist" : "Niet nodig"}
+                </span>
+              </div>
+
+              {editMode === "showroom" ? (
+                <>
+                  {/* Upload control with mapping checkboxes */}
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/60 space-y-3.5">
                 <p className="text-xs font-semibold text-slate-700">1. Selecteer de gewenste showroom-weergave(s):</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pb-1">
@@ -1777,16 +1864,26 @@ if response.status_code == 200 and data.get("success"):
                   })}
                 </div>
               </div>
+                </>
+              ) : (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-500">
+                  Deze stap wordt overgeslagen. In de modus Alleen kentekenplaathouder wordt geen showroomachtergrond verstuurd of toegepast.
+                </div>
+              )}
             </div>
 
-            {/* STAP 3: Kentekenplaathouder */}
+            {/* STAP 4: Kentekenplaathouder */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-sm">
               <div className="flex justify-between items-center border-b border-slate-100 pb-3">
                 <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-blue-50 text-xs flex items-center justify-center text-blue-600 border border-blue-100 font-bold">3</span>
+                  <span className="w-5 h-5 rounded-full bg-blue-50 text-xs flex items-center justify-center text-blue-600 border border-blue-100 font-bold">4</span>
                   Kentekenplaathouder
                 </h3>
-                <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">Optioneel</span>
+                <span className={`text-[10px] uppercase font-semibold tracking-wider px-2.5 py-0.5 rounded-full ${
+                  editMode === "plate-only" ? "text-blue-700 bg-blue-50" : "text-slate-500 bg-slate-100"
+                }`}>
+                  {editMode === "plate-only" ? "Vereist" : "Optioneel"}
+                </span>
               </div>
 
               {/* Single active plaathouder visualizer & control */}
@@ -1897,7 +1994,9 @@ if response.status_code == 200 and data.get("success"):
               ) : (
                 <Sparkles className="w-5 h-5 text-white fill-white" />
               )}
-              {loading ? "AI Showroom Renderen..." : "Genereer Showroom Foto"}
+              {loading
+                ? editMode === "plate-only" ? "Kentekenplaathouder toepassen..." : "AI Showroom Renderen..."
+                : editMode === "plate-only" ? "Genereer Kentekenplaathouder" : "Genereer Showroom Foto"}
             </button>
 
           </section>
@@ -1958,7 +2057,9 @@ if response.status_code == 200 and data.get("success"):
                       </p>
                     </div>
                     <p className="text-[10px] text-slate-400 leading-relaxed">
-                      De neurale netwerken splitsen de achtergrond, blenden de showroom en monteren de plaat. De verwerkingstijd varieert per invoer en API-belasting.
+                      {editMode === "plate-only"
+                        ? "De AI lokaliseert de kentekenplaat en plaatst alleen de nieuwe plaathouder. De originele achtergrond en de overige foto-elementen blijven behouden."
+                        : "De neurale netwerken splitsen de achtergrond, blenden de showroom en monteren de plaat. De verwerkingstijd varieert per invoer en API-belasting."}
                     </p>
                   </div>
 
