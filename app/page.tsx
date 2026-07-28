@@ -38,6 +38,7 @@ const generationRequiresAuth = process.env.NEXT_PUBLIC_GENERATION_REQUIRES_AUTH 
 const generationEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/generate.php" : "/api/generate";
 const healthEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/health.php" : "/api/health";
 const kanAdminApiOrigin = (process.env.NEXT_PUBLIC_KAN_ADMIN_API_ORIGIN || "https://kan-automotive.nl").replace(/\/$/, "");
+const KAN_AUTOMOTIVE_DEFAULT_PLATE_HOLDER = "/assets/kan-automotive-licenseplate.png";
 
 const GOOGLE_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/drive.file",
@@ -81,7 +82,8 @@ interface OccasionPhotoContext {
 export default function AutoShowroomPage() {
   // Input states
   const [carImage, setCarImage] = useState<string>("");
-  const [plateHolderImage, setPlateHolderImage] = useState<string>("");
+  // Kan Automotive gebruikt standaard altijd de vaste merkplaathouder.
+  const [plateHolderImage, setPlateHolderImage] = useState<string>(KAN_AUTOMOTIVE_DEFAULT_PLATE_HOLDER);
   const [editMode, setEditMode] = useState<EditMode>("showroom");
   const [imageSize, setImageSize] = useState<string>("1K");
   const [customPrompt, setCustomPrompt] = useState<string>("");
@@ -2068,11 +2070,18 @@ if response.status_code == 200 and data.get("success"):
               <div className="space-y-4">
                 <div className="aspect-[4/1] rounded-lg overflow-hidden bg-slate-100 border-2 border-dashed border-slate-200 p-2 flex flex-col justify-center items-center shadow-inner relative group">
                   {plateHolderImage ? (
-                    <img 
-                      src={plateHolderImage} 
-                      alt="Custom plate holder" 
+                    <>
+                    <img
+                      src={plateHolderImage}
+                      alt="Vaste Kan Automotive kentekenplaathouder"
                       className="max-h-full object-contain relative z-10"
                     />
+                    {plateHolderImage === KAN_AUTOMOTIVE_DEFAULT_PLATE_HOLDER && (
+                      <span className="absolute right-2 top-2 z-20 rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-blue-700">
+                        Kan Automotive standaard
+                      </span>
+                    )}
+                    </>
                   ) : (
                     <div className="relative z-10 text-center text-slate-500 p-2 select-none">
                       <span className="text-xs font-semibold block text-slate-500 font-sans">
@@ -2096,20 +2105,20 @@ if response.status_code == 200 and data.get("success"):
                       className="hidden" 
                     />
                     <Upload className="w-4 h-4 text-slate-400" />
-                    Upload Kentekenplaathouder (PNG)
+                    Andere kentekenplaathouder kiezen
                   </button>
-                  {plateHolderImage && (
+                  {plateHolderImage !== KAN_AUTOMOTIVE_DEFAULT_PLATE_HOLDER && (
                     <button
                       type="button"
-                      onClick={() => setPlateHolderImage("")}
-                      className="px-3 py-2.5 border border-red-200 hover:bg-red-50 text-red-600 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
+                      onClick={() => setPlateHolderImage(KAN_AUTOMOTIVE_DEFAULT_PLATE_HOLDER)}
+                      className="px-3 py-2.5 border border-blue-200 hover:bg-blue-50 text-blue-700 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer"
                     >
-                      Verwijder
+                      Herstel standaard
                     </button>
                   )}
                 </div>
                 <p className="text-[10px] text-slate-400 leading-relaxed">
-                  * Deze kentekenplaathouder blijft de gehele sessie actief en wordt automatisch geprojecteerd op elke gegenereerde auto.
+                  * De vaste Kan Automotive-kentekenplaathouder is vooraf geselecteerd en wordt standaard op elke generatie toegepast. Een tijdelijke afwijking kan altijd worden teruggezet naar de standaard.
                 </p>
               </div>
             </div>
