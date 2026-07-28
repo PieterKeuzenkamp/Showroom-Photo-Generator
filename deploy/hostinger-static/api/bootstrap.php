@@ -85,6 +85,14 @@ function studio_verify_session(array $config): void {
     if ($status !== 200 || !is_array($user) || empty($user['id'])) {
         studio_json(401, ['error' => 'Uw sessie is verlopen. Log opnieuw in en probeer het opnieuw.']);
     }
+
+    // De foto-generator kan Gemini-kosten veroorzaken. Een geldige Google- of
+    // Supabase-login alleen is daarom niet genoeg: alleen Kan Automotive-admins
+    // mogen de server-side generatiegateway aanroepen.
+    $appMetadata = is_array($user['app_metadata'] ?? null) ? $user['app_metadata'] : [];
+    if (($appMetadata['app_role'] ?? null) !== 'admin') {
+        studio_json(403, ['error' => 'Deze Google-account heeft geen beheerderstoegang tot de fotogenerator.']);
+    }
 }
 
 function studio_parse_image(mixed $value): ?array {

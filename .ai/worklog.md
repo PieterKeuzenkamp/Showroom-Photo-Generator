@@ -127,3 +127,21 @@ Smart Cardealer Studio live zetten op `fotos.kan-automotive.nl` en de Gemini- en
 - Live `GET /api/health.php` → Gemini en Supabase geconfigureerd.
 - Live anonieme `POST /api/generate.php` → HTTP 401.
 - Live geauthenticeerde Gemini-smoketest → HTTP 200 met gegenereerde afbeelding; tijdelijk Supabase-testaccount daarna verwijderd.
+
+## 2026-07-28 — Beheerde Google-login en Kan-adminfoto-integratie
+
+### Gedaan
+
+- Google OAuth van de studio gebruikt dezelfde Supabase-provider en Google Cloud callback (`https://vsbjglueyaozlmpsejgo.supabase.co/auth/v1/callback`) als de bestaande Kan-login.
+- De gewone login vraagt alleen identiteit; Drive/Gmail-scopes worden pas na een expliciete machtiging gevraagd.
+- De productie-PHP-gateway valideert nu zowel een geldige Supabase-sessie als `app_metadata.app_role === "admin"`. Niet-beheerders krijgen HTTP 403 en kunnen geen Gemini-kosten veroorzaken.
+- Een mislukte sessieherstelactie valt veilig terug naar uitgelogde staat en crasht de pagina niet.
+- Het occasionformulier krijgt per bestaande foto een **Genereren**-actie. Deze opent de studio met een occasion-ID en foto-index, zonder token of afbeeldingsdata in de URL.
+- De studio haalt de geselecteerde foto alleen met de ingelogde adminsessie op, en kan een gecontroleerd resultaat via de bestaande `save-image`-route terugschrijven. CORS is beperkt tot `https://fotos.kan-automotive.nl` en alleen voor die route.
+
+### Checks
+
+- `bun run typecheck` → geslaagd.
+- `bun run test:bws` → 4/4 geslaagd.
+- `bun run build:static` → geslaagd.
+- Kan-webapp: `bun run lint`, `bun run build` en `node --check deploy/hostinger-deploy/server.js` → geslaagd.

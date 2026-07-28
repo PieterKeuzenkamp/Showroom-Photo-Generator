@@ -57,10 +57,11 @@ bun run build:kan
 
 ## Integraties en grenzen
 
-- Supabase Auth verzorgt Google-login voor de Kan-tenant.
-- Alleen `drive.file` en `gmail.send` worden als aanvullende Google-scopes gevraagd.
-- De app leest of wijzigt geen Kan Automotive-databasetabellen.
+- Supabase Auth verzorgt Google-login voor de Kan-tenant. Dezelfde Supabase-callback als de Kan-site wordt gebruikt.
+- Alleen accounts met Supabase-claim `app_role: admin` mogen Gemini-generatie uitvoeren. Een gewone Google-login is dus niet voldoende.
+- Drive en Gmail zijn optioneel: `drive.file` en `gmail.send` worden pas gevraagd wanneer die functies worden gemachtigd.
+- Vanuit het occasionformulier opent **Genereren** de geselecteerde foto in de studio. Alleen `occasionId` en foto-index reizen mee; geen sessietoken of afbeeldingsdata staat in de URL. Het resultaat kan na controle via de bestaande, admin-beveiligde Kan-opslagroute teruggeschreven worden.
 - Gemini-sleutels horen uitsluitend server-side of in BWS; nooit in browsercode of git.
-- De productieversie draait op `https://fotos.kan-automotive.nl`; productiegebruik vereist een Supabase-login.
+- De productieversie draait op `https://fotos.kan-automotive.nl`; productiegebruik vereist een Supabase-login met Kan-beheerderrol.
 
 Zie [SECURITY.md](SECURITY.md) en [.ai/plan.md](.ai/plan.md) voor guardrails, verificatie en openstaande risico's.

@@ -37,6 +37,7 @@ import { hasSupabaseConfig, supabase } from "@/lib/supabase";
 const generationRequiresAuth = process.env.NEXT_PUBLIC_GENERATION_REQUIRES_AUTH === "true";
 const generationEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/generate.php" : "/api/generate";
 const healthEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/health.php" : "/api/health";
+const kanAdminApiOrigin = (process.env.NEXT_PUBLIC_KAN_ADMIN_API_ORIGIN || "https://kan-automotive.nl").replace(/\/$/, "");
 
 const GOOGLE_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/drive.file",
@@ -69,6 +70,12 @@ interface HistoryItem {
   original: string;
   result: string;
   timestamp: number;
+}
+
+interface OccasionPhotoContext {
+  occasionId: string;
+  imageIndex: number;
+  label: string;
 }
 
 export default function AutoShowroomPage() {
@@ -176,6 +183,12 @@ export default function AutoShowroomPage() {
   const [token, setToken] = useState<string | null>(null);
   const [authAccessToken, setAuthAccessToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+  const [workspaceScopesGranted, setWorkspaceScopesGranted] = useState<boolean>(false);
+  const [occasionPhotoContext, setOccasionPhotoContext] = useState<OccasionPhotoContext | null>(null);
+  const [occasionPhotoLoading, setOccasionPhotoLoading] = useState<boolean>(false);
+  const [isSavingToKanOccasion, setIsSavingToKanOccasion] = useState<boolean>(false);
+  const [kanOccasionSaveMessage, setKanOccasionSaveMessage] = useState<string>("");
+  const isKanAdmin = user?.app_metadata?.app_role === "admin";
 
   // Google Drive & Gmail Actions states
   const [isSavingToDrive, setIsSavingToDrive] = useState<boolean>(false);
@@ -225,6 +238,11 @@ export default function AutoShowroomPage() {
 
   // Monitor Supabase Auth state and retain the short-lived Google provider token.
   useEffect(() => {
+    try {
+      setWorkspaceScopesGranted(sessionStorage.getItem("workspace_scopes_granted") === "true");
+    } catch {
+      setWorkspaceScopesGranted(false);
+    }
     if (!supabase) return;
 
     // Supabase's browser OAuth flow can briefly return tokens in the URL fragment.
@@ -240,11 +258,71 @@ export default function AutoShowroomPage() {
       if (session?.user.email) setRecipientEmail(session.user.email);
     };
 
-    void supabase.auth.getSession().then(({ data }) => applySession(data.session));
+    void supabase.auth.getSession()
+      .then(({ data }) => applySession(data.session))
+      .catch(() => applySession(null));
     const { data } = supabase.auth.onAuthStateChange((_event, session) => applySession(session));
 
     return () => data.subscription.unsubscribe();
   }, []);
+
+  // Wanneer de Kan-admin een specifieke occasionfoto opent, laden we die alleen
+  // met de bestaande Supabase-adminsessie. Er worden geen tokens of afbeeldingen
+  // in de URL opgenomen.
+  useEffect(() => {
+    if (!supabase || !authAccessToken || !isKanAdmin) return;
+    const supabaseClient = supabase;
+
+    const params = new URLSearchParams(window.location.search);
+    const occasionId = params.get("occasionId") || "";
+    const requestedIndex = Number(params.get("imageIndex") || "0");
+    const validUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(occasionId);
+    if (!validUuid || !Number.isInteger(requestedIndex) || requestedIndex < 0 || requestedIndex > 29) return;
+
+    let cancelled = false;
+    setOccasionPhotoLoading(true);
+    setKanOccasionSaveMessage("");
+
+    void (async () => {
+      try {
+        const { data, error } = await supabaseClient
+          .from("occasions")
+          .select("id, brand, model, year, images")
+          .eq("id", occasionId)
+          .single();
+        if (cancelled) return;
+        if (error || !data || !Array.isArray(data.images) || !data.images[requestedIndex]) {
+          throw new Error("De geselecteerde occasionfoto kon niet worden geladen.");
+        }
+
+        const storedImage = data.images[requestedIndex];
+        const publicImage = /^https:\/\//i.test(storedImage)
+          ? storedImage
+          : supabaseClient.storage.from("occasion-images").getPublicUrl(storedImage).data.publicUrl;
+        if (!publicImage) throw new Error("De geselecteerde occasionfoto heeft geen geldige URL.");
+
+        setBatchMode(false);
+        setCarImage(publicImage);
+        setResultImage("");
+        setSuccess(false);
+        setOccasionPhotoContext({
+          occasionId: data.id,
+          imageIndex: requestedIndex,
+          label: [data.year, data.brand, data.model].filter(Boolean).join(" ") || "occasion",
+        });
+      } catch (contextError: unknown) {
+        if (!cancelled) {
+          setError(contextError instanceof Error ? contextError.message : "Occasionfoto laden is mislukt.");
+        }
+      } finally {
+        if (!cancelled) setOccasionPhotoLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authAccessToken, isKanAdmin]);
 
   // Dynamically load Google API client and Picker
   useEffect(() => {
@@ -285,8 +363,9 @@ export default function AutoShowroomPage() {
     }
   }, []);
 
-  // Supabase Google login with least-privilege Drive/Gmail scopes.
-  const handleGoogleLogin = async () => {
+  // Een gewone login vraagt alleen om identiteit. Drive/Gmail worden pas apart
+  // gemachtigd wanneer de gebruiker die optionele functies daadwerkelijk opent.
+  const handleGoogleLogin = async (withWorkspaceScopes = false) => {
     setIsLoggingIn(true);
     setError("");
     try {
@@ -294,11 +373,19 @@ export default function AutoShowroomPage() {
         throw new Error("Supabase-configuratie ontbreekt. Start de Kan Automotive-configuratie via BWS.");
       }
 
+      if (withWorkspaceScopes) {
+        try {
+          sessionStorage.setItem("workspace_scopes_granted", "true");
+        } catch {
+          // De login mag niet falen wanneer browseropslag geblokkeerd is.
+        }
+      }
+
       const { error: authError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
           redirectTo: window.location.origin,
-          scopes: GOOGLE_OAUTH_SCOPES,
+          ...(withWorkspaceScopes ? { scopes: GOOGLE_OAUTH_SCOPES } : {}),
         },
       });
       if (authError) throw authError;
@@ -316,6 +403,12 @@ export default function AutoShowroomPage() {
       setToken(null);
       setAuthAccessToken(null);
       setUser(null);
+      setWorkspaceScopesGranted(false);
+      try {
+        sessionStorage.removeItem("workspace_scopes_granted");
+      } catch {
+        // Geen actie nodig wanneer browseropslag geblokkeerd is.
+      }
       setDriveFileUrl(null);
       setEmailSent(false);
     } catch (err: any) {
@@ -765,6 +858,11 @@ export default function AutoShowroomPage() {
       return;
     }
 
+    if (generationRequiresAuth && !isKanAdmin) {
+      setError("Deze Google-account heeft geen beheerderstoegang tot de Kan Automotive-fotogenerator.");
+      return;
+    }
+
     setLoading(true);
     setError("");
     setSuccess(false);
@@ -1173,6 +1271,11 @@ export default function AutoShowroomPage() {
       return;
     }
 
+    if (generationRequiresAuth && !isKanAdmin) {
+      setError("Deze Google-account heeft geen beheerderstoegang tot de Kan Automotive-fotogenerator.");
+      return;
+    }
+
     setIsProcessingBatch(true);
     setError("");
 
@@ -1314,6 +1417,40 @@ export default function AutoShowroomPage() {
     document.body.removeChild(link);
   };
 
+  const handleSaveToKanOccasion = async () => {
+    if (!occasionPhotoContext || !resultImage) return;
+    if (!authAccessToken || !isKanAdmin) {
+      setKanOccasionSaveMessage("Uw sessie heeft geen beheerderstoegang. Log opnieuw in met een Kan Automotive-adminaccount.");
+      return;
+    }
+
+    setIsSavingToKanOccasion(true);
+    setKanOccasionSaveMessage("");
+    try {
+      const response = await fetch(`${kanAdminApiOrigin}/api/editor/save-image`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authAccessToken}`,
+        },
+        body: JSON.stringify({
+          occasionId: occasionPhotoContext.occasionId,
+          imageIndex: occasionPhotoContext.imageIndex,
+          base64Image: resultImage,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.error) {
+        throw new Error(data.error || "Opslaan in de Kan Automotive-occasion mislukte.");
+      }
+      setKanOccasionSaveMessage("Foto opgeslagen. De geselecteerde occasionfoto is in Kan Automotive vervangen.");
+    } catch (saveError: unknown) {
+      setKanOccasionSaveMessage(saveError instanceof Error ? saveError.message : "Opslaan in de Kan Automotive-occasion mislukte.");
+    } finally {
+      setIsSavingToKanOccasion(false);
+    }
+  };
+
   const handleCopyCode = (text: string, type: string) => {
     navigator.clipboard.writeText(text);
     setCopiedText(type);
@@ -1438,16 +1575,20 @@ if response.status_code == 200 and data.get("success"):
                       {user.user_metadata?.full_name || user.email || "Google"}
                     </span>
                   </div>
-                  {token ? (
+                  {!isKanAdmin ? (
+                    <span className="text-[9px] font-bold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-full border border-rose-200">
+                      Geen beheerderstoegang
+                    </span>
+                  ) : token && workspaceScopesGranted ? (
                     <span className="text-[9px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200">
                       Drive &amp; Gmail Actief
                     </span>
                   ) : (
-                    <button 
-                      onClick={handleGoogleLogin} 
+                    <button
+                      onClick={() => void handleGoogleLogin(true)}
                       className="text-[9px] font-bold bg-amber-500 hover:bg-amber-600 text-white px-2 py-0.5 rounded-full transition-colors cursor-pointer"
                     >
-                      Machtig Scopes
+                      Machtig Drive &amp; Gmail
                     </button>
                   )}
                   <button 
@@ -1460,7 +1601,7 @@ if response.status_code == 200 and data.get("success"):
                 </div>
               ) : (
                 <button
-                  onClick={handleGoogleLogin}
+                  onClick={() => void handleGoogleLogin()}
                   disabled={isLoggingIn}
                   className="flex items-center gap-1.5 text-[10px] font-bold text-blue-600 hover:text-blue-500 transition-colors cursor-pointer shrink-0"
                 >
@@ -1497,6 +1638,14 @@ if response.status_code == 200 and data.get("success"):
             </a>
           </div>
         </div>
+
+        {(occasionPhotoLoading || occasionPhotoContext) && (
+          <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            {occasionPhotoLoading
+              ? "Occasionfoto uit Kan Automotive laden..."
+              : `U bewerkt foto ${occasionPhotoContext!.imageIndex + 1} van ${occasionPhotoContext!.label}. Na controle kunt u het resultaat direct terug opslaan in de occasion.`}
+          </div>
+        )}
 
         {/* Dashboard Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -2228,6 +2377,17 @@ if response.status_code == 200 and data.get("success"):
                       Download HD ({imageSize})
                     </button>
 
+                    {occasionPhotoContext && (
+                      <button
+                        onClick={handleSaveToKanOccasion}
+                        disabled={isSavingToKanOccasion || !isKanAdmin}
+                        className="flex-1 py-3 px-5 bg-violet-600 hover:bg-violet-500 disabled:bg-slate-300 disabled:text-slate-500 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all shadow-md"
+                      >
+                        {isSavingToKanOccasion ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                        Opslaan in Kan occasion
+                      </button>
+                    )}
+
                     <button
                       onClick={handleSaveToDrive}
                       disabled={isSavingToDrive || !token}
@@ -2266,6 +2426,11 @@ if response.status_code == 200 and data.get("success"):
                   </div>
 
                   {/* Drive Save Status info / link */}
+                  {kanOccasionSaveMessage && (
+                    <p className={`text-[11px] font-semibold p-2 rounded border ${kanOccasionSaveMessage.startsWith("Foto opgeslagen") ? "text-emerald-700 bg-emerald-50 border-emerald-100" : "text-rose-600 bg-rose-50 border-rose-100"}`}>
+                      {kanOccasionSaveMessage}
+                    </p>
+                  )}
                   {driveSaveError && (
                     <p className="text-[11px] text-rose-600 font-semibold bg-rose-50 p-2 rounded border border-rose-100">
                       {driveSaveError}
