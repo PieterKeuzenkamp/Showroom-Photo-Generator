@@ -219,3 +219,23 @@ Google-authenticatie herstellen, de server-side Gemini-koppeling aantoonbaar lat
 - Studio-release staat live op `https://fotos.kan-automotive.nl`.
 - Backup vóór publicatie: `/home/u704118243/backups/smart-cardealer-studio/fotos-20260729-193118.tar.gz`.
 - Een betaalde echte productiebeeldgeneratie is niet opnieuw uitgevoerd; de server-side sleutel/modelkoppeling, opslagcode, RLS en tests zijn wel gecontroleerd zonder occasiondata te muteren.
+
+## 2026-07-29 22:50 — Codex — veilige batchsave voor meerdere foto’s per occasion
+
+### Taak
+Tot tien vanuit `OccasionForm.jsx` gekozen foto’s van dezelfde occasion in één Studio-run verwerken en zonder verloren updates gezamenlijk terugschrijven.
+
+### Gedaan
+- Batchresultaten worden vóór opslag per occasion-id gegroepeerd.
+- Verschillende occasions blijven parallel opslaan.
+- Resultaten binnen dezelfde occasion worden op volgorde opgeslagen, zodat iedere `save-image`-update de vorige gewijzigde foto-array opnieuw inleest.
+- De gebruiker behoudt één knop en één samenvattende batchmelding.
+- Knoptekst vermeldt nu batchopslag in plaats van onvoorwaardelijk gelijktijdige opslag.
+
+### Checks en handoff
+- `npm run test:kan-bridge` → ✅ 5/5, inclusief groepering en volgorde.
+- `npm run test:studio-storage` → ✅ 3/3.
+- Typecheck, lint en build → ✅; alleen 9 bestaande `img`-waarschuwingen.
+- Codecommit `62d91f8` is gepusht en live gepubliceerd.
+- Backup: `/home/u704118243/backups/smart-cardealer-studio/fotos-20260729-204648.tar.gz`.
+- Live Studio-bundel bevat `resultaten als batch opslaan in Kan`.

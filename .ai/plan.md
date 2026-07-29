@@ -198,8 +198,14 @@ Een vanuit `OccasionForm.jsx` ontvangen selectie van maximaal tien foto’s van 
 
 ### Scope
 
-- [ ] Opslagitems per occasion-id groeperen.
-- [ ] Verschillende occasions parallel blijven opslaan.
-- [ ] Foto’s binnen dezelfde occasion op volgorde opslaan, zodat iedere update de vorige bevat.
-- [ ] Eén batchknop en één samenvattende succes-/foutmelding behouden.
-- [ ] Groeperings-/volgordetests, typecheck, lint/build en productiecontrole uitvoeren.
+- [x] Opslagitems per occasion-id groeperen.
+- [x] Verschillende occasions parallel blijven opslaan.
+- [x] Foto’s binnen dezelfde occasion op volgorde opslaan, zodat iedere update de vorige bevat.
+- [x] Eén batchknop en één samenvattende succes-/foutmelding behouden.
+- [x] Groeperings-/volgordetests, typecheck, lint/build en productiecontrole uitvoeren.
+
+### Handoff Notes
+
+- Codecommit: `62d91f8` — `fix: bewaar fotobatches per occasion op volgorde`.
+- Productiebackup: `fotos-20260729-204648.tar.gz`.
+- De live Studio-bundel bevat de nieuwe batchsave. Een muterende save met echte occasionfoto’s is niet uitgevoerd zonder veilige testoccasion.
