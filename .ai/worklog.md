@@ -188,3 +188,34 @@ De Kan OccasionForm-koppeling zonder tweede login laten werken en meerdere gesel
 - Voor publicatie is de gecontroleerde backup `/home/u704118243/backups/smart-cardealer-studio/fotos-20260729-190207.tar.gz` gemaakt; de secretconfiguratie buiten de webroot bleef onaangeraakt.
 - Live controle: HTTP 200, nieuwe handshake en gelijktijdige batchopslag in de geladen bundel, Gemini/Supabase health groen en anonieme generatie HTTP 401.
 - Een echte productie-batchsave blijft bewust achterwege zonder veilige testoccasion.
+
+## 2026-07-29 21:55 — Codex — Google-authwall en herstelbare Supabase-generaties
+
+### Taak
+Google-authenticatie herstellen, de server-side Gemini-koppeling aantoonbaar laten werken, het Studio-subdomein voor anonieme gebruikers afsluiten en gegenereerde deelresultaten buiten de browsersessie bewaren.
+
+### Gedaan
+- De productiebuild stopt voortaan wanneer de publieke Supabase URL/sleutel ontbreekt; daardoor kan geen onbruikbare loginbuild meer worden gepubliceerd.
+- De volledige Studio-interface staat achter een Google-sessie én de bestaande `app_role: admin`-claim. Niet-Google-sessies en niet-beheerders falen gesloten.
+- `health.php` en `generate.php` vereisen beide een geldige Google-adminsessie.
+- De browser maakt vóór iedere enkelvoudige of parallelle batchgeneratie een gebruikersgebonden job aan.
+- De PHP-gateway bewaart het Gemini-resultaat vóór het antwoord server-side in de private bucket `studio-generations` en markeert de job als geslaagd.
+- Jobstatus, occasion/foto-index, batch-id en foutinformatie staan in `public.studio_generation_jobs`; de interface herlaadt recente jobs met kortlopende signed URLs.
+- De oude base64-historie in `sessionStorage` is verwijderd. Geslaagde deelresultaten blijven na een mislukte of vernieuwde sessie herstelbaar.
+- De bestaande Kan-handshake, parallelle generatie en parallelle terugschrijfknop zijn behouden.
+
+### Checks
+- `npm run test:studio-storage` → ✅ 3/3.
+- `npm run test:kan-bridge` → ✅ 4/4.
+- `npm run test:bws` → ✅ 4/4.
+- `npm run typecheck`, `npm run lint` en `npm run build` → ✅; alleen 9 bestaande `img`-waarschuwingen.
+- Statische productie-export met de Hostinger-Supabaseconfiguratie → ✅; zonder die configuratie stopt de build bewust.
+- Remote `php -l` voor bootstrap, generate en health → ✅.
+- Supabase: RLS aan, vier tabelpolicies, vier Storage-policies en bucket `public=false` → ✅.
+- Live: anonieme health/generate HTTP 401; Google-provider `true`; OAuth-start HTTP 302; Gemini-modelkoppeling HTTP 200.
+
+### Handoff
+- Codecommit `4edb668` is naar `origin/main` gepusht.
+- Studio-release staat live op `https://fotos.kan-automotive.nl`.
+- Backup vóór publicatie: `/home/u704118243/backups/smart-cardealer-studio/fotos-20260729-193118.tar.gz`.
+- Een betaalde echte productiebeeldgeneratie is niet opnieuw uitgevoerd; de server-side sleutel/modelkoppeling, opslagcode, RLS en tests zijn wel gecontroleerd zonder occasiondata te muteren.

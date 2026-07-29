@@ -158,14 +158,14 @@ Smart Car Studio alleen toegankelijk maken voor een ingelogde Google-beheerder e
 
 ### Scope
 
-- [ ] Statische productiebuild laten stoppen wanneer de publieke Supabase-browserconfiguratie ontbreekt.
-- [ ] De volledige Studio-interface achter een Google- en Kan-adminsessie plaatsen.
-- [ ] De Gemini-status en generatiegateway alleen na geverifieerde authenticatie beschikbaar maken.
-- [ ] Generatiejobs met status, occasioncontext en foutinformatie in een RLS-beveiligde tabel opslaan.
-- [ ] Gegenereerde beeldbestanden server-side in een private Supabase Storage-bucket bewaren.
-- [ ] Recente deelresultaten en statussen na opnieuw inloggen uit Supabase herstellen.
-- [ ] Browser-`sessionStorage` niet langer als afbeeldingshistorie gebruiken.
-- [ ] De bestaande Kan-batchoverdracht en parallelle terugschrijfactie behouden.
+- [x] Statische productiebuild laten stoppen wanneer de publieke Supabase-browserconfiguratie ontbreekt.
+- [x] De volledige Studio-interface achter een Google- en Kan-adminsessie plaatsen.
+- [x] De Gemini-status en generatiegateway alleen na geverifieerde authenticatie beschikbaar maken.
+- [x] Generatiejobs met status, occasioncontext en foutinformatie in een RLS-beveiligde tabel opslaan.
+- [x] Gegenereerde beeldbestanden server-side in een private Supabase Storage-bucket bewaren.
+- [x] Recente deelresultaten en statussen na opnieuw inloggen uit Supabase herstellen.
+- [x] Browser-`sessionStorage` niet langer als afbeeldingshistorie gebruiken.
+- [x] De bestaande Kan-batchoverdracht en parallelle terugschrijfactie behouden.
 
 ### Security Requirements
 
@@ -177,8 +177,15 @@ Smart Car Studio alleen toegankelijk maken voor een ingelogde Google-beheerder e
 
 ### Verification
 
-- [ ] Migratie lokaal controleren, toepassen en RLS/Storage-policies via Supabase verifiëren.
-- [ ] Unit/static tests, PHP-syntax, lint, typecontrole en productiebuild uitvoeren.
-- [ ] Productiebuild met geldige publieke Supabase-configuratie maken zonder waarden te tonen.
-- [ ] Gecontroleerde backup, deploy en live auth/configuratiechecks uitvoeren.
-- [ ] Worklogs en handoff bijwerken; code committen en pushen.
+- [x] Migratie lokaal controleren, toepassen en RLS/Storage-policies via Supabase verifiëren.
+- [x] Unit/static tests, PHP-syntax, lint, typecontrole en productiebuild uitvoeren.
+- [x] Productiebuild met geldige publieke Supabase-configuratie maken zonder waarden te tonen.
+- [x] Gecontroleerde backup, deploy en live auth/configuratiechecks uitvoeren.
+- [x] Worklogs en handoff bijwerken; code committen en pushen.
+
+### Handoff Notes
+
+- Codecommit: `4edb668` — `feat: beveilig Studio en bewaar generaties in Supabase`.
+- Supabase-migratie: `studio_generation_persistence`; tabel-RLS en private Storage-policies zijn live gecontroleerd.
+- Productiebackup: `fotos-20260729-193118.tar.gz`.
+- Live: anonieme health/generate geven HTTP 401, Google-provider staat aan, OAuth-start geeft HTTP 302 en de server-side Gemini-modelcontrole geeft HTTP 200.
