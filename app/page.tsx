@@ -33,11 +33,23 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import type { Session, User } from "@supabase/supabase-js";
 import { hasSupabaseConfig, supabase } from "@/lib/supabase";
+import {
+  KAN_ADMIN_ORIGIN,
+  KAN_PHOTO_INTENT_STORAGE_KEY,
+  KAN_PHOTO_STUDIO_MESSAGES,
+  createStoredKanPhotoIntent,
+  getKanPhotoRequest,
+  isTrustedKanSessionError,
+  isTrustedKanSessionMessage,
+  type KanPhotoSelection,
+  normalizeKanPhotoSelection,
+  readStoredKanPhotoIntent,
+} from "@/lib/kan-photo-bridge";
 
 const generationRequiresAuth = process.env.NEXT_PUBLIC_GENERATION_REQUIRES_AUTH === "true";
 const generationEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/generate.php" : "/api/generate";
 const healthEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/health.php" : "/api/health";
-const kanAdminApiOrigin = (process.env.NEXT_PUBLIC_KAN_ADMIN_API_ORIGIN || "https://kan-automotive.nl").replace(/\/$/, "");
+const kanAdminApiOrigin = KAN_ADMIN_ORIGIN;
 const KAN_AUTOMOTIVE_DEFAULT_PLATE_HOLDER = "/assets/kan-automotive-licenseplate.png";
 
 const GOOGLE_OAUTH_SCOPES = [
@@ -64,6 +76,10 @@ interface BatchItem {
   progress: number;
   resultImage?: string;
   error?: string;
+  occasionId?: string;
+  imageIndex?: number;
+  savedToKan?: boolean;
+  saveError?: string;
 }
 
 interface HistoryItem {
@@ -92,6 +108,9 @@ export default function AutoShowroomPage() {
   const [batchMode, setBatchMode] = useState<boolean>(false);
   const [batchQueue, setBatchQueue] = useState<BatchItem[]>([]);
   const [isProcessingBatch, setIsProcessingBatch] = useState<boolean>(false);
+  const [kanPhotoSelection, setKanPhotoSelection] = useState<KanPhotoSelection[]>([]);
+  const [isSavingBatchToKan, setIsSavingBatchToKan] = useState<boolean>(false);
+  const [kanBatchSaveMessage, setKanBatchSaveMessage] = useState<string>("");
 
   // Social media sharing states
   const [socialCopyLoading, setSocialCopyLoading] = useState<boolean>(false);
@@ -242,6 +261,15 @@ export default function AutoShowroomPage() {
   useEffect(() => {
     try {
       setWorkspaceScopesGranted(sessionStorage.getItem("workspace_scopes_granted") === "true");
+      if (!getKanPhotoRequest(window.location.search)) {
+        const storedIntent = readStoredKanPhotoIntent(
+          sessionStorage.getItem(KAN_PHOTO_INTENT_STORAGE_KEY),
+        );
+        if (storedIntent) {
+          window.history.replaceState(null, "", `${window.location.pathname}${storedIntent}${window.location.hash}`);
+        }
+        sessionStorage.removeItem(KAN_PHOTO_INTENT_STORAGE_KEY);
+      }
     } catch {
       setWorkspaceScopesGranted(false);
     }
@@ -268,6 +296,81 @@ export default function AutoShowroomPage() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // Kan Automotive opent Studio in een ander origin. Supabase-browseropslag
+  // wordt daarom niet gedeeld. Deze eenmalige, origin- en nonce-begrensde
+  // handshake zet de bestaande Kan-adminsessie lokaal in Studio.
+  useEffect(() => {
+    const request = getKanPhotoRequest(window.location.search);
+    const opener = window.opener;
+    if (!supabase || !request?.requestId || !opener) return;
+    const supabaseClient = supabase;
+
+    let settled = false;
+    const postAck = (ok: boolean, reason?: string) => {
+      opener.postMessage({
+        type: KAN_PHOTO_STUDIO_MESSAGES.sessionAck,
+        requestId: request.requestId,
+        ok,
+        ...(reason ? { reason } : {}),
+      }, KAN_ADMIN_ORIGIN);
+    };
+
+    const handleKanSessionMessage = async (event: MessageEvent) => {
+      if (settled) return;
+
+      if (isTrustedKanSessionError(event, opener, request.requestId!)) {
+        settled = true;
+        setError("De Kan-beheerderssessie kon niet worden overgedragen. Log hieronder opnieuw in.");
+        return;
+      }
+      if (!isTrustedKanSessionMessage(event, opener, request.requestId!)) return;
+
+      settled = true;
+      setOccasionPhotoLoading(true);
+      setError("");
+      try {
+        const selection = normalizeKanPhotoSelection(event.data.selection, {
+          occasionId: request.occasionId,
+          imageIndex: request.imageIndex,
+        });
+        if (selection.length === 0) {
+          throw new Error("De geselecteerde Kan-occasionfoto's zijn ongeldig.");
+        }
+        const { data, error: sessionError } = await supabaseClient.auth.setSession({
+          access_token: event.data.accessToken,
+          refresh_token: event.data.refreshToken,
+        });
+        if (sessionError || !data.session) {
+          throw new Error("De overgedragen sessie is verlopen.");
+        }
+        if (data.session.user.app_metadata?.app_role !== "admin") {
+          await supabaseClient.auth.signOut();
+          throw new Error("Deze sessie heeft geen Kan Automotive-beheerderstoegang.");
+        }
+        setKanPhotoSelection(selection);
+        postAck(true);
+      } catch (sessionError: unknown) {
+        const reason = sessionError instanceof Error
+          ? sessionError.message
+          : "De Kan-beheerderssessie kon niet worden gevalideerd.";
+        setError(reason);
+        setOccasionPhotoLoading(false);
+        postAck(false, reason);
+      }
+    };
+
+    window.addEventListener("message", handleKanSessionMessage);
+    opener.postMessage({
+      type: KAN_PHOTO_STUDIO_MESSAGES.ready,
+      requestId: request.requestId,
+    }, KAN_ADMIN_ORIGIN);
+
+    return () => {
+      settled = true;
+      window.removeEventListener("message", handleKanSessionMessage);
+    };
+  }, []);
+
   // Wanneer de Kan-admin een specifieke occasionfoto opent, laden we die alleen
   // met de bestaande Supabase-adminsessie. Er worden geen tokens of afbeeldingen
   // in de URL opgenomen.
@@ -275,11 +378,13 @@ export default function AutoShowroomPage() {
     if (!supabase || !authAccessToken || !isKanAdmin) return;
     const supabaseClient = supabase;
 
-    const params = new URLSearchParams(window.location.search);
-    const occasionId = params.get("occasionId") || "";
-    const requestedIndex = Number(params.get("imageIndex") || "0");
-    const validUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(occasionId);
-    if (!validUuid || !Number.isInteger(requestedIndex) || requestedIndex < 0 || requestedIndex > 29) return;
+    const request = getKanPhotoRequest(window.location.search);
+    const selection = kanPhotoSelection.length > 0
+      ? kanPhotoSelection
+      : request
+        ? [{ occasionId: request.occasionId, imageIndex: request.imageIndex }]
+        : [];
+    if (selection.length === 0) return;
 
     let cancelled = false;
     setOccasionPhotoLoading(true);
@@ -287,31 +392,59 @@ export default function AutoShowroomPage() {
 
     void (async () => {
       try {
+        const occasionIds = [...new Set(selection.map((item) => item.occasionId))];
         const { data, error } = await supabaseClient
           .from("occasions")
           .select("id, brand, model, year, images")
-          .eq("id", occasionId)
-          .single();
+          .in("id", occasionIds);
         if (cancelled) return;
-        if (error || !data || !Array.isArray(data.images) || !data.images[requestedIndex]) {
+        if (error || !Array.isArray(data)) {
           throw new Error("De geselecteerde occasionfoto kon niet worden geladen.");
         }
 
-        const storedImage = data.images[requestedIndex];
-        const publicImage = /^https:\/\//i.test(storedImage)
-          ? storedImage
-          : supabaseClient.storage.from("occasion-images").getPublicUrl(storedImage).data.publicUrl;
-        if (!publicImage) throw new Error("De geselecteerde occasionfoto heeft geen geldige URL.");
-
-        setBatchMode(false);
-        setCarImage(publicImage);
-        setResultImage("");
-        setSuccess(false);
-        setOccasionPhotoContext({
-          occasionId: data.id,
-          imageIndex: requestedIndex,
-          label: [data.year, data.brand, data.model].filter(Boolean).join(" ") || "occasion",
+        const loadedItems = selection.map((selected, index) => {
+          const occasion = data.find((item) => item.id === selected.occasionId);
+          const storedImage = occasion?.images?.[selected.imageIndex];
+          if (!occasion || typeof storedImage !== "string" || !storedImage) {
+            throw new Error(`Foto ${selected.imageIndex + 1} van een geselecteerde occasion ontbreekt.`);
+          }
+          const publicImage = /^https:\/\//i.test(storedImage)
+            ? storedImage
+            : supabaseClient.storage.from("occasion-images").getPublicUrl(storedImage).data.publicUrl;
+          if (!publicImage) throw new Error("Een geselecteerde occasionfoto heeft geen geldige URL.");
+          const label = [occasion.year, occasion.brand, occasion.model].filter(Boolean).join(" ") || "occasion";
+          return {
+            id: `kan-${occasion.id}-${selected.imageIndex}-${index}`,
+            name: `${label} · foto ${selected.imageIndex + 1}`,
+            preview: publicImage,
+            status: "pending" as const,
+            progress: 0,
+            occasionId: occasion.id,
+            imageIndex: selected.imageIndex,
+          };
         });
+        if (loadedItems.length > 1) {
+          setBatchMode(true);
+          setEditMode("plate-only");
+          setBatchQueue(loadedItems);
+          setOccasionPhotoContext(null);
+          setCarImage("");
+          setResultImage("");
+          setSuccess(false);
+          setKanBatchSaveMessage("");
+        } else {
+          const item = loadedItems[0];
+          setBatchMode(false);
+          setEditMode("plate-only");
+          setCarImage(item.preview);
+          setResultImage("");
+          setSuccess(false);
+          setOccasionPhotoContext({
+            occasionId: item.occasionId!,
+            imageIndex: item.imageIndex!,
+            label: item.name.replace(/ · foto \d+$/, ""),
+          });
+        }
       } catch (contextError: unknown) {
         if (!cancelled) {
           setError(contextError instanceof Error ? contextError.message : "Occasionfoto laden is mislukt.");
@@ -324,7 +457,7 @@ export default function AutoShowroomPage() {
     return () => {
       cancelled = true;
     };
-  }, [authAccessToken, isKanAdmin]);
+  }, [authAccessToken, isKanAdmin, kanPhotoSelection]);
 
   // Dynamically load Google API client and Picker
   useEffect(() => {
@@ -380,6 +513,15 @@ export default function AutoShowroomPage() {
           sessionStorage.setItem("workspace_scopes_granted", "true");
         } catch {
           // De login mag niet falen wanneer browseropslag geblokkeerd is.
+        }
+      }
+
+      const photoIntent = createStoredKanPhotoIntent(window.location.search);
+      if (photoIntent) {
+        try {
+          sessionStorage.setItem(KAN_PHOTO_INTENT_STORAGE_KEY, photoIntent);
+        } catch {
+          // De login blijft werken; alleen de occasioncontext moet dan opnieuw worden geopend.
         }
       }
 
@@ -1300,23 +1442,23 @@ export default function AutoShowroomPage() {
       const resolvedBg = editMode === "showroom" ? await getBase64Data(backgroundImage) : "";
       const resolvedPlate = await getBase64Data(plateHolderImage);
 
-      // Process each item in sequence
-      for (let i = 0; i < pendingItems.length; i++) {
-        const itemToProcess = pendingItems[i];
+      // De geselecteerde auto's worden gelijktijdig verwerkt. Iedere kaart
+      // behoudt een eigen voortgang en foutstatus.
+      await Promise.all(pendingItems.map(async (itemToProcess, batchIndex) => {
         const actualIndex = batchQueue.findIndex(it => it.id === itemToProcess.id);
-        if (actualIndex === -1) continue;
+        if (actualIndex === -1) return;
 
         // Set status to processing and start visual progress simulation
-        setBatchQueue(prev => prev.map((it, idx) => 
-          idx === actualIndex ? { ...it, status: "processing" as const, progress: 15 } : it
+        setBatchQueue(prev => prev.map((it) =>
+          it.id === itemToProcess.id ? { ...it, status: "processing" as const, progress: 15, error: undefined } : it
         ));
 
         let currentProgress = 15;
         const progressInterval = setInterval(() => {
           if (currentProgress < 90) {
             currentProgress += Math.floor(Math.random() * 8) + 4;
-            setBatchQueue(prev => prev.map((it, idx) => 
-              idx === actualIndex ? { ...it, progress: Math.min(90, currentProgress) } : it
+            setBatchQueue(prev => prev.map((it) =>
+              it.id === itemToProcess.id ? { ...it, progress: Math.min(90, currentProgress) } : it
             ));
           }
         }, 600);
@@ -1349,8 +1491,17 @@ export default function AutoShowroomPage() {
           }
 
           // Complete item with success
-          setBatchQueue(prev => prev.map((it, idx) => 
-            idx === actualIndex ? { ...it, status: "success" as const, progress: 100, resultImage: data.image } : it
+          setBatchQueue(prev => prev.map((it) =>
+            it.id === itemToProcess.id
+              ? {
+                  ...it,
+                  status: "success" as const,
+                  progress: 100,
+                  resultImage: data.image,
+                  savedToKan: false,
+                  saveError: undefined,
+                }
+              : it
           ));
 
           // Save to persistent browser session state
@@ -1368,9 +1519,9 @@ export default function AutoShowroomPage() {
 
         } catch (itemErr: any) {
           clearInterval(progressInterval);
-          console.error(`Batch item failure at index ${i}:`, itemErr);
-          setBatchQueue(prev => prev.map((it, idx) => 
-            idx === actualIndex ? { 
+          console.error(`Batch item failure at index ${batchIndex}:`, itemErr);
+          setBatchQueue(prev => prev.map((it) =>
+            it.id === itemToProcess.id ? {
               ...it, 
               status: "failed" as const, 
               progress: 100, 
@@ -1378,13 +1529,77 @@ export default function AutoShowroomPage() {
             } : it
           ));
         }
-      }
+      }));
     } catch (globalErr: any) {
       console.error("Batch queue processing exception:", globalErr);
       setError("Batchverwerking is onderbroken: " + globalErr.message);
     } finally {
       setIsProcessingBatch(false);
     }
+  };
+
+  const saveBatchResultsToKan = async () => {
+    if (!authAccessToken || !isKanAdmin) {
+      setKanBatchSaveMessage("Log opnieuw in met een Kan Automotive-beheerder voordat u de batch opslaat.");
+      return;
+    }
+    const savableItems = batchQueue.filter((item) =>
+      item.status === "success"
+      && item.resultImage
+      && item.occasionId
+      && Number.isInteger(item.imageIndex)
+      && !item.savedToKan
+    );
+    if (savableItems.length === 0) {
+      setKanBatchSaveMessage("Er zijn geen nieuwe voltooide Kan-resultaten om op te slaan.");
+      return;
+    }
+
+    setIsSavingBatchToKan(true);
+    setKanBatchSaveMessage("");
+    const results = await Promise.all(savableItems.map(async (item) => {
+      try {
+        const response = await fetch(`${kanAdminApiOrigin}/api/editor/save-image`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${authAccessToken}`,
+          },
+          body: JSON.stringify({
+            occasionId: item.occasionId,
+            imageIndex: item.imageIndex,
+            base64Image: item.resultImage,
+          }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+          throw new Error(data.error || "Opslaan in Kan Automotive is mislukt.");
+        }
+        setBatchQueue((current) => current.map((candidate) =>
+          candidate.id === item.id
+            ? { ...candidate, savedToKan: true, saveError: undefined }
+            : candidate
+        ));
+        return { ok: true };
+      } catch (saveError: unknown) {
+        const message = saveError instanceof Error ? saveError.message : "Opslaan in Kan Automotive is mislukt.";
+        setBatchQueue((current) => current.map((candidate) =>
+          candidate.id === item.id
+            ? { ...candidate, savedToKan: false, saveError: message }
+            : candidate
+        ));
+        return { ok: false };
+      }
+    }));
+
+    const savedCount = results.filter((result) => result.ok).length;
+    const failedCount = results.length - savedCount;
+    setKanBatchSaveMessage(
+      failedCount === 0
+        ? `${savedCount} occasionfoto's zijn gelijktijdig opgeslagen in Kan Automotive.`
+        : `${savedCount} opgeslagen, ${failedCount} mislukt. Probeer alleen de mislukte resultaten opnieuw.`,
+    );
+    setIsSavingBatchToKan(false);
   };
 
   // Slider Mouse Move calculation
@@ -1733,6 +1948,15 @@ if response.status_code == 200 and data.get("success"):
                                   setCarImage(item.preview);
                                   setResultImage(item.resultImage);
                                   setSuccess(true);
+                                  if (item.occasionId && Number.isInteger(item.imageIndex)) {
+                                    setOccasionPhotoContext({
+                                      occasionId: item.occasionId,
+                                      imageIndex: item.imageIndex!,
+                                      label: item.name.replace(/ · foto \d+$/, ""),
+                                    });
+                                  } else {
+                                    setOccasionPhotoContext(null);
+                                  }
                                 }
                               }}
                               className={`p-2.5 rounded-lg border text-xs transition-all relative ${
@@ -1754,7 +1978,11 @@ if response.status_code == 200 and data.get("success"):
                                     <span>
                                       {item.status === "pending" && "Wacht op verwerking..."}
                                       {item.status === "processing" && "Bezig met optimaliseren..."}
-                                      {item.status === "success" && "Voltooid (klik om te bekijken)"}
+                                      {item.status === "success" && (
+                                        item.savedToKan
+                                          ? "Opgeslagen in Kan Automotive"
+                                          : "Voltooid (klik om te bekijken)"
+                                      )}
                                       {item.status === "failed" && "Mislukt"}
                                     </span>
                                     <span className="font-bold text-slate-600">{item.progress}%</span>
@@ -1781,9 +2009,9 @@ if response.status_code == 200 and data.get("success"):
                                 />
                               </div>
 
-                              {item.error && (
+                              {(item.error || item.saveError) && (
                                 <p className="text-[9px] text-rose-600 font-medium mt-1 pl-1">
-                                  {item.error}
+                                  {item.error || item.saveError}
                                 </p>
                               )}
                             </div>
@@ -1807,6 +2035,40 @@ if response.status_code == 200 and data.get("success"):
                               ? "Batch Bezig..."
                               : editMode === "plate-only" ? "Start Plaathouder Batch" : "Start Batch Verwerking"}
                           </button>
+                        )}
+
+                        {batchQueue.some((item) =>
+                          item.status === "success"
+                          && item.resultImage
+                          && item.occasionId
+                          && !item.savedToKan
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={saveBatchResultsToKan}
+                            disabled={isSavingBatchToKan || !isKanAdmin}
+                            className="w-full py-2.5 px-4 bg-violet-600 hover:bg-violet-500 disabled:bg-slate-300 disabled:text-slate-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-all"
+                          >
+                            {isSavingBatchToKan ? (
+                              <RefreshCw className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Check className="w-4 h-4" />
+                            )}
+                            {isSavingBatchToKan
+                              ? "Resultaten gelijktijdig opslaan..."
+                              : `${batchQueue.filter((item) =>
+                                  item.status === "success"
+                                  && item.resultImage
+                                  && item.occasionId
+                                  && !item.savedToKan
+                                ).length} resultaten tegelijk opslaan in Kan`}
+                          </button>
+                        )}
+
+                        {kanBatchSaveMessage && (
+                          <p className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-[10px] font-medium text-violet-800">
+                            {kanBatchSaveMessage}
+                          </p>
                         )}
                       </div>
                     )}
