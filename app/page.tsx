@@ -45,6 +45,7 @@ import {
   KAN_PHOTO_STUDIO_MESSAGES,
   createStoredKanPhotoIntent,
   getKanPhotoRequest,
+  groupKanPhotoSaveItems,
   isTrustedKanSessionError,
   isTrustedKanSessionMessage,
   type KanPhotoSelection,
@@ -1553,7 +1554,7 @@ export default function AutoShowroomPage() {
 
     setIsSavingBatchToKan(true);
     setKanBatchSaveMessage("");
-    const results = await Promise.all(savableItems.map(async (item) => {
+    const saveItemToKan = async (item: BatchItem) => {
       try {
         const response = await fetch(`${kanAdminApiOrigin}/api/editor/save-image`, {
           method: "POST",
@@ -1586,13 +1587,27 @@ export default function AutoShowroomPage() {
         ));
         return { ok: false };
       }
-    }));
+    };
+
+    // Verschillende occasions kunnen parallel worden opgeslagen. Foto's van
+    // dezelfde occasion gaan bewust op volgorde, omdat iedere API-call dezelfde
+    // images-array leest en bijwerkt.
+    const groupedResults = await Promise.all(
+      groupKanPhotoSaveItems(savableItems).map(async (occasionItems) => {
+        const occasionResults = [];
+        for (const item of occasionItems) {
+          occasionResults.push(await saveItemToKan(item));
+        }
+        return occasionResults;
+      }),
+    );
+    const results = groupedResults.flat();
 
     const savedCount = results.filter((result) => result.ok).length;
     const failedCount = results.length - savedCount;
     setKanBatchSaveMessage(
       failedCount === 0
-        ? `${savedCount} occasionfoto's zijn gelijktijdig opgeslagen in Kan Automotive.`
+        ? `${savedCount} occasionfoto's zijn in één batch opgeslagen in Kan Automotive.`
         : `${savedCount} opgeslagen, ${failedCount} mislukt. Probeer alleen de mislukte resultaten opnieuw.`,
     );
     setIsSavingBatchToKan(false);
@@ -2127,13 +2142,13 @@ if response.status_code == 200 and data.get("success"):
                               <Check className="w-4 h-4" />
                             )}
                             {isSavingBatchToKan
-                              ? "Resultaten gelijktijdig opslaan..."
+                              ? "Batchresultaten opslaan..."
                               : `${batchQueue.filter((item) =>
                                   item.status === "success"
                                   && item.resultImage
                                   && item.occasionId
                                   && !item.savedToKan
-                                ).length} resultaten tegelijk opslaan in Kan`}
+                                ).length} resultaten als batch opslaan in Kan`}
                           </button>
                         )}
 

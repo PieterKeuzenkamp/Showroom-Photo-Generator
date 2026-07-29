@@ -6,6 +6,7 @@ import {
   KAN_PHOTO_STUDIO_MESSAGES,
   createStoredKanPhotoIntent,
   getKanPhotoRequest,
+  groupKanPhotoSaveItems,
   isTrustedKanSessionMessage,
   normalizeKanPhotoSelection,
   readStoredKanPhotoIntent,
@@ -69,5 +70,22 @@ describe("Kan occasionfoto-koppeling", () => {
       { length: 11 },
       (_, imageIndex) => ({ occasionId, imageIndex }),
     )), []);
+  });
+
+  test("groepeert opslag per occasion en behoudt de fotovolgorde", () => {
+    const otherOccasionId = requestId;
+    assert.deepEqual(groupKanPhotoSaveItems([
+      { id: "a", occasionId, imageIndex: 0 },
+      { id: "b", occasionId: otherOccasionId, imageIndex: 2 },
+      { id: "c", occasionId, imageIndex: 3 },
+    ]), [
+      [
+        { id: "a", occasionId, imageIndex: 0 },
+        { id: "c", occasionId, imageIndex: 3 },
+      ],
+      [
+        { id: "b", occasionId: otherOccasionId, imageIndex: 2 },
+      ],
+    ]);
   });
 });

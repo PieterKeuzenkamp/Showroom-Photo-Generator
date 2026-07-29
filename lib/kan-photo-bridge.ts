@@ -26,6 +26,10 @@ export interface KanPhotoSelection {
   imageIndex: number;
 }
 
+export interface KanPhotoSaveItem {
+  occasionId?: string;
+}
+
 export interface KanSessionMessage {
   type: string;
   requestId: string;
@@ -63,6 +67,17 @@ export const normalizeKanPhotoSelection = (
     unique.set(`${occasionId}:${imageIndex}`, { occasionId, imageIndex });
   }
   return [...unique.values()];
+};
+
+export const groupKanPhotoSaveItems = <T extends KanPhotoSaveItem>(items: T[]): T[][] => {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    if (!item.occasionId) continue;
+    const group = groups.get(item.occasionId) ?? [];
+    group.push(item);
+    groups.set(item.occasionId, group);
+  }
+  return [...groups.values()];
 };
 
 export const isTrustedKanSessionMessage = (

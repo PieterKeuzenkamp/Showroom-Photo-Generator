@@ -189,3 +189,17 @@ Smart Car Studio alleen toegankelijk maken voor een ingelogde Google-beheerder e
 - Supabase-migratie: `studio_generation_persistence`; tabel-RLS en private Storage-policies zijn live gecontroleerd.
 - Productiebackup: `fotos-20260729-193118.tar.gz`.
 - Live: anonieme health/generate geven HTTP 401, Google-provider staat aan, OAuth-start geeft HTTP 302 en de server-side Gemini-modelcontrole geeft HTTP 200.
+
+## 2026-07-29 — Veilige batchsave voor meerdere foto’s van één occasion
+
+### Goal
+
+Een vanuit `OccasionForm.jsx` ontvangen selectie van maximaal tien foto’s van dezelfde occasion in één Studio-actie kunnen genereren en opslaan, zonder dat parallelle updates van dezelfde `images`-array elkaars wijzigingen overschrijven.
+
+### Scope
+
+- [ ] Opslagitems per occasion-id groeperen.
+- [ ] Verschillende occasions parallel blijven opslaan.
+- [ ] Foto’s binnen dezelfde occasion op volgorde opslaan, zodat iedere update de vorige bevat.
+- [ ] Eén batchknop en één samenvattende succes-/foutmelding behouden.
+- [ ] Groeperings-/volgordetests, typecheck, lint/build en productiecontrole uitvoeren.
