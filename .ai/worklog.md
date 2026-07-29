@@ -183,5 +183,6 @@ De Kan OccasionForm-koppeling zonder tweede login laten werken en meerdere gesel
 - `aae918e` — `fix: verwerk Kan occasions als beveiligde batch`
 
 ### Open punten
-- GitHub-push en productiepublicatie naar `fotos.kan-automotive.nl` volgen nog.
+- Broncommits `aae918e` en `c8374e9` zijn naar `origin/main` gepusht.
+- De live subsite serveert nog niet de nieuwe handshake-/batchbundel. Deze repository heeft geen GitHub-deployworkflow en de huidige Codex-omgeving bevat geen herleidbaar Hostinger SSH-doel voor `/home/u704118243`; de succesvolle release in `deploy/.output` moet daarom nog via de bestaande statische Hostinger-publicatieroute worden geplaatst.
 - Een echte productie-batchsave blijft bewust achterwege zonder veilige testoccasion.
