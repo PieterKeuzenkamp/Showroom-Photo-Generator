@@ -184,5 +184,7 @@ De Kan OccasionForm-koppeling zonder tweede login laten werken en meerdere gesel
 
 ### Open punten
 - Broncommits `aae918e` en `c8374e9` zijn naar `origin/main` gepusht.
-- De live subsite serveert nog niet de nieuwe handshake-/batchbundel. Deze repository heeft geen GitHub-deployworkflow en de huidige Codex-omgeving bevat geen herleidbaar Hostinger SSH-doel voor `/home/u704118243`; de succesvolle release in `deploy/.output` moet daarom nog via de bestaande statische Hostinger-publicatieroute worden geplaatst.
+- De statische release is via dezelfde Kan Hostinger-account naar `/home/u704118243/domains/kan-automotive.nl/public_html/fotos` gepubliceerd.
+- Voor publicatie is de gecontroleerde backup `/home/u704118243/backups/smart-cardealer-studio/fotos-20260729-190207.tar.gz` gemaakt; de secretconfiguratie buiten de webroot bleef onaangeraakt.
+- Live controle: HTTP 200, nieuwe handshake en gelijktijdige batchopslag in de geladen bundel, Gemini/Supabase health groen en anonieme generatie HTTP 401.
 - Een echte productie-batchsave blijft bewust achterwege zonder veilige testoccasion.

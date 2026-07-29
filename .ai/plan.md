@@ -142,10 +142,10 @@ Een vanuit Kan Automotive geopende occasionfoto direct onder de al geldige Kan-a
 
 - [x] Tests voor origin-, source-, nonce-, batch- en payloadvalidatie.
 - [x] `npm run lint`, `npm run typecheck`, gewone build en directe statische Hostinger-export.
-- [ ] Non-mutatieve live controle van Studio na deployment; Kan CORS-preflight is al HTTP 204 met de juiste vaste origin.
+- [x] Non-mutatieve live controle van Studio na deployment; handshake en batchopslag aanwezig, health groen, anonieme generatie HTTP 401 en Kan CORS-preflight HTTP 204.
 
 ### Handoff Notes
 
 - Branch: `main`.
 - Codecommit: `aae918e` — `fix: verwerk Kan occasions als beveiligde batch`.
-- Live opslagtest wijzigt occasiondata en wordt alleen uitgevoerd met een expliciet veilige testoccasion; productiepublicatie volgt nog.
+- Productiepublicatie is voltooid na een gecontroleerde serverbackup. Een live opslagtest wijzigt occasiondata en wordt alleen uitgevoerd met een expliciet veilige testoccasion.
