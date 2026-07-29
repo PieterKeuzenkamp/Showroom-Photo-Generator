@@ -113,3 +113,39 @@ De studio live opleveren op het Kan Automotive-subdomein, met werkende Gemini-ge
 - [x] `GET /api/health.php` rapporteert Gemini en Supabase geconfigureerd.
 - [x] Een anonieme generatieaanvraag krijgt HTTP 401.
 - [x] Een tijdelijke geauthenticeerde smoketest retourneert HTTP 200 met een gegenereerde afbeelding; het testaccount wordt direct verwijderd.
+
+## 2026-07-29 — Kan OccasionForm-sessieoverdracht herstellen
+
+### Goal
+
+Een vanuit Kan Automotive geopende occasionfoto direct onder de al geldige Kan-adminsessie laden, zodat geen tweede Studio-login nodig is en het resultaat veilig naar dezelfde foto-index kan worden teruggeschreven.
+
+### Scope
+
+- [x] Huidige occasionquery, Supabase-authstatus en terugschrijfcontract onderzoeken.
+- [x] Alleen berichten van de vaste Kan-admin-origin en het bijbehorende popupvenster accepteren.
+- [x] Access- en refresh-token via een eenmalige nonce-handshake ontvangen en met Supabase `setSession` valideren.
+- [x] De occasioncontext bij een noodzakelijke OAuth-fallback behouden.
+- [x] Tot tien Kan-occasions als beveiligde batch laden en automatisch op alleen-kentekenplaathouder instellen.
+- [x] Batchitems gelijktijdig genereren en geslaagde resultaten parallel naar hun eigen occasion/foto-index opslaan.
+- [x] Gerichte integratietests, lint, typecontrole en productie-export uitvoeren.
+- [x] Worklog en handoff bijwerken en de fix committen.
+
+### Security Requirements
+
+- Geen token in URL, console, repository of onversleutelde blijvende applicatieopslag.
+- Geen wildcard-origin voor `postMessage` of CORS.
+- De ontvangen sessie moet nog steeds de bestaande Supabase-adminclaim en RLS-controles doorlopen.
+- Een ontbrekende, verlopen of verkeerd georiënteerde handshake faalt gesloten met een duidelijke melding.
+
+### Verification
+
+- [x] Tests voor origin-, source-, nonce-, batch- en payloadvalidatie.
+- [x] `npm run lint`, `npm run typecheck`, gewone build en directe statische Hostinger-export.
+- [ ] Non-mutatieve live controle van Studio na deployment; Kan CORS-preflight is al HTTP 204 met de juiste vaste origin.
+
+### Handoff Notes
+
+- Branch: `main`.
+- Codecommit: `aae918e` — `fix: verwerk Kan occasions als beveiligde batch`.
+- Live opslagtest wijzigt occasiondata en wordt alleen uitgevoerd met een expliciet veilige testoccasion; productiepublicatie volgt nog.

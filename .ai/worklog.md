@@ -145,3 +145,43 @@ Smart Cardealer Studio live zetten op `fotos.kan-automotive.nl` en de Gemini- en
 - `bun run test:bws` → 4/4 geslaagd.
 - `bun run build:static` → geslaagd.
 - Kan-webapp: `bun run lint`, `bun run build` en `node --check deploy/hostinger-deploy/server.js` → geslaagd.
+
+## 2026-07-29 20:45 — Codex — beveiligde Kan-batchverwerking en parallel opslaan
+
+### Taak
+De Kan OccasionForm-koppeling zonder tweede login laten werken en meerdere geselecteerde auto’s in één Studio-run gelijktijdig verwerken en terugschrijven.
+
+### Gedaan
+- Strikt gevalideerde ontvanger toegevoegd voor de Kan-origin, het echte openervenster, berichttype, UUID-request-id en volledige Supabase-sessie.
+- Overgedragen sessie wordt met `supabase.auth.setSession` gevalideerd; alleen `app_role: admin` wordt geaccepteerd en bestaande RLS blijft leidend.
+- Geldige occasioncontext wordt maximaal tien minuten bewaard als een handmatige OAuth-fallback nodig blijkt.
+- Tot tien geselecteerde Kan-occasions worden in één query geladen, in oorspronkelijke selectievolgorde in de batch gezet en automatisch op **Alleen kentekenplaathouder** ingesteld.
+- Batchgeneratie gewijzigd van sequentieel naar gelijktijdig, met onafhankelijke voortgang en fouten per auto.
+- Eén batchknop slaat alle geslaagde resultaten parallel op via de bestaande CORS- en adminbeveiligde `save-image`-route; iedere auto behoudt de eigen occasion-id en foto-index.
+- Per resultaat is zichtbaar of opslag is gelukt; alleen mislukte/niet-opgeslagen items kunnen opnieuw worden opgeslagen.
+
+### Bestanden
+- `app/page.tsx`
+- `lib/kan-photo-bridge.ts`
+- `lib/kan-photo-bridge.test.ts`
+- `package.json`
+- `tsconfig.json`
+- `.ai/plan.md`
+- `.ai/worklog.md`
+
+### Checks
+- `npm run test:kan-bridge` → ✅ 4/4 tests.
+- `npm run typecheck` → ✅.
+- `npm run lint` → ✅ 0 errors; 9 bestaande `img`-waarschuwingen.
+- `npm run build` → ✅.
+- `npm run test:bws` → ✅ 4/4 tests.
+- `node scripts/build-static-deploy.mjs` → ✅ statische Hostinger-release in `deploy/.output`.
+- `git diff --check` → ✅.
+- `npm run build:static` via BWS → niet uitgevoerd omdat `BWS_ACCESS_TOKEN` conform de beveiligingsgrens niet in deze Codex-hostshell staat; dezelfde exportscript is wel succesvol met de lokale publieke browserconfiguratie uitgevoerd.
+
+### Commit
+- `aae918e` — `fix: verwerk Kan occasions als beveiligde batch`
+
+### Open punten
+- GitHub-push en productiepublicatie naar `fotos.kan-automotive.nl` volgen nog.
+- Een echte productie-batchsave blijft bewust achterwege zonder veilige testoccasion.
