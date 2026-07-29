@@ -34,6 +34,12 @@ import { motion, AnimatePresence } from "motion/react";
 import type { Session, User } from "@supabase/supabase-js";
 import { hasSupabaseConfig, supabase } from "@/lib/supabase";
 import {
+  createGenerationJob,
+  loadGenerationHistory,
+  markGenerationJobFailed,
+  type GenerationHistoryItem,
+} from "@/lib/studio-generations";
+import {
   KAN_ADMIN_ORIGIN,
   KAN_PHOTO_INTENT_STORAGE_KEY,
   KAN_PHOTO_STUDIO_MESSAGES,
@@ -47,8 +53,9 @@ import {
 } from "@/lib/kan-photo-bridge";
 
 const generationRequiresAuth = process.env.NEXT_PUBLIC_GENERATION_REQUIRES_AUTH === "true";
-const generationEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/generate.php" : "/api/generate";
-const healthEndpoint = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true" ? "/api/health.php" : "/api/health";
+const usesPersistentGenerationApi = process.env.NEXT_PUBLIC_STATIC_PHP_API === "true";
+const generationEndpoint = usesPersistentGenerationApi ? "/api/generate.php" : "/api/generate";
+const healthEndpoint = usesPersistentGenerationApi ? "/api/health.php" : "/api/health";
 const kanAdminApiOrigin = KAN_ADMIN_ORIGIN;
 const KAN_AUTOMOTIVE_DEFAULT_PLATE_HOLDER = "/assets/kan-automotive-licenseplate.png";
 
@@ -80,13 +87,7 @@ interface BatchItem {
   imageIndex?: number;
   savedToKan?: boolean;
   saveError?: string;
-}
-
-interface HistoryItem {
-  id: string;
-  original: string;
-  result: string;
-  timestamp: number;
+  generationJobId?: string;
 }
 
 interface OccasionPhotoContext {
@@ -117,7 +118,8 @@ export default function AutoShowroomPage() {
   const [socialCopySuccess, setSocialCopySuccess] = useState<boolean>(false);
 
   // History states
-  const [historyList, setHistoryList] = useState<HistoryItem[]>([]);
+  const [historyList, setHistoryList] = useState<GenerationHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState<boolean>(false);
 
   // Ref
   const batchInputRef = useRef<HTMLInputElement>(null);
@@ -203,6 +205,7 @@ export default function AutoShowroomPage() {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [authAccessToken, setAuthAccessToken] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
   const [workspaceScopesGranted, setWorkspaceScopesGranted] = useState<boolean>(false);
   const [occasionPhotoContext, setOccasionPhotoContext] = useState<OccasionPhotoContext | null>(null);
@@ -210,6 +213,11 @@ export default function AutoShowroomPage() {
   const [isSavingToKanOccasion, setIsSavingToKanOccasion] = useState<boolean>(false);
   const [kanOccasionSaveMessage, setKanOccasionSaveMessage] = useState<string>("");
   const isKanAdmin = user?.app_metadata?.app_role === "admin";
+  const googleProviders = Array.isArray(user?.app_metadata?.providers)
+    ? user.app_metadata.providers
+    : [];
+  const isGoogleAuthenticated = user?.app_metadata?.provider === "google"
+    || googleProviders.includes("google");
 
   // Google Drive & Gmail Actions states
   const [isSavingToDrive, setIsSavingToDrive] = useState<boolean>(false);
@@ -247,15 +255,23 @@ export default function AutoShowroomPage() {
   }, []);
 
   useEffect(() => {
+    if (!authAccessToken || !isKanAdmin || !isGoogleAuthenticated) {
+      setImageApiConfigured(null);
+      return;
+    }
     const controller = new AbortController();
-    void fetch(healthEndpoint, { cache: "no-store", signal: controller.signal })
+    void fetch(healthEndpoint, {
+      cache: "no-store",
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${authAccessToken}` },
+    })
       .then((response) => response.json())
       .then((health) => setImageApiConfigured(Boolean(health.imageGenerationConfigured)))
       .catch((healthError) => {
         if (healthError?.name !== "AbortError") setImageApiConfigured(false);
-      });
+    });
     return () => controller.abort();
-  }, []);
+  }, [authAccessToken, isGoogleAuthenticated, isKanAdmin]);
 
   // Monitor Supabase Auth state and retain the short-lived Google provider token.
   useEffect(() => {
@@ -273,7 +289,10 @@ export default function AutoShowroomPage() {
     } catch {
       setWorkspaceScopesGranted(false);
     }
-    if (!supabase) return;
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
 
     // Supabase's browser OAuth flow can briefly return tokens in the URL fragment.
     // Remove that fragment immediately after the client has started processing it.
@@ -286,6 +305,7 @@ export default function AutoShowroomPage() {
       setToken(session?.provider_token ?? null);
       setAuthAccessToken(session?.access_token ?? null);
       if (session?.user.email) setRecipientEmail(session.user.email);
+      setAuthLoading(false);
     };
 
     void supabase.auth.getSession()
@@ -1037,7 +1057,21 @@ export default function AutoShowroomPage() {
       }
     }, 1400);
 
+    let generationJobId: string | null = null;
     try {
+      if (usesPersistentGenerationApi) {
+        if (!supabase || !user) throw new Error("Log opnieuw in om deze generatie in Supabase op te slaan.");
+        generationJobId = await createGenerationJob({
+          client: supabase,
+          userId: user.id,
+          editMode,
+          imageSize,
+          occasionId: occasionPhotoContext?.occasionId,
+          imageIndex: occasionPhotoContext?.imageIndex,
+          sourceLabel: occasionPhotoContext?.label || "Handmatige Studio-generatie",
+        });
+      }
+
       const getBase64Data = async (urlOrBase64: string): Promise<string> => {
         if (urlOrBase64.startsWith("data:")) {
           return urlOrBase64;
@@ -1072,7 +1106,8 @@ export default function AutoShowroomPage() {
           imageSize,
           aspectRatio: "16:9",
           editMode,
-          customPrompt
+          customPrompt,
+          ...(generationJobId ? { jobId: generationJobId } : {}),
         })
       });
 
@@ -1082,10 +1117,13 @@ export default function AutoShowroomPage() {
       if (!response.ok || data.error) {
         throw new Error(data.error || "Onbekende fout tijdens genereren.");
       }
+      if (usesPersistentGenerationApi && !data.persisted) {
+        throw new Error("Het resultaat is niet bevestigd als opgeslagen in Supabase.");
+      }
 
       setResultImage(data.image);
       setSuccess(true);
-      addToHistory(carImage, data.image);
+      await refreshGenerationHistory();
       
       // Update session statistics
       setProcessedThisSession(prev => prev + 1);
@@ -1097,104 +1135,37 @@ export default function AutoShowroomPage() {
       setEmailMessage(`Beste collega,<br/><br/>De showroom-optimalisatie voor uw occasion is succesvol afgerond door de Smart Cardealer Studio!<br/><br/>U kunt de foto downloaden via ons platform of bekijken in de bijgevoegde Drive folder.<br/><br/>Met vriendelijke groet,<br/><strong>Smart Cardealer Studio</strong>`);
     } catch (err: any) {
       clearInterval(interval);
-      setError(err.message || "Er is een fout opgetreden bij het bewerken van de auto. Zorg voor een geldige API-sleutel.");
+      const message = err.message || "Er is een fout opgetreden bij het bewerken van de auto. Zorg voor een geldige API-sleutel.";
+      if (generationJobId && supabase) {
+        await markGenerationJobFailed(supabase, generationJobId, message);
+        await refreshGenerationHistory();
+      }
+      setError(message);
     } finally {
       setLoading(false);
       setLoadingStep("");
     }
   };
 
-  // Load initial history from sessionStorage on mount
+  const refreshGenerationHistory = React.useCallback(async () => {
+    if (!supabase || !authAccessToken || !isKanAdmin || !isGoogleAuthenticated) {
+      setHistoryList([]);
+      return;
+    }
+    setHistoryLoading(true);
+    try {
+      setHistoryList(await loadGenerationHistory(supabase));
+    } catch (historyError) {
+      console.error(historyError);
+      setError(historyError instanceof Error ? historyError.message : "Supabase-historie kon niet worden geladen.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [authAccessToken, isGoogleAuthenticated, isKanAdmin]);
+
   useEffect(() => {
-    try {
-      const stored = sessionStorage.getItem("showroom_history");
-      if (stored) {
-        setHistoryList(JSON.parse(stored));
-      }
-    } catch (e) {
-      console.error("Failed to load history from sessionStorage", e);
-    }
-  }, []);
-
-  // Compress base64 image specifically for lightweight history persistence
-  const compressForHistory = (base64Str: string): Promise<string> => {
-    return new Promise((resolve) => {
-      if (!base64Str || !base64Str.startsWith("data:")) {
-        resolve(base64Str);
-        return;
-      }
-      const img = new Image();
-      img.src = base64Str;
-      img.onload = () => {
-        const maxDim = 400; // very safe size for history items
-        let width = img.width;
-        let height = img.height;
-        if (width > height) {
-          if (width > maxDim) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          }
-        } else {
-          if (height > maxDim) {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/jpeg", 0.6)); // compressed JPEG at 0.6 quality
-        } else {
-          resolve(base64Str);
-        }
-      };
-      img.onerror = () => resolve(base64Str);
-    });
-  };
-
-  // History appender (limits to 5 items)
-  const addToHistory = async (original: string, result: string) => {
-    if (!original || !result) return;
-    try {
-      const [compressedOriginal, compressedResult] = await Promise.all([
-        compressForHistory(original),
-        compressForHistory(result)
-      ]);
-
-      setHistoryList(prev => {
-        const filtered = prev.filter(item => item.result !== compressedResult);
-        const newItem: HistoryItem = {
-          id: `hist-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-          original: compressedOriginal,
-          result: compressedResult,
-          timestamp: Date.now()
-        };
-        const updated = [newItem, ...filtered].slice(0, 5);
-        try {
-          sessionStorage.setItem("showroom_history", JSON.stringify(updated));
-        } catch (e) {
-          console.error("Failed to save history to sessionStorage", e);
-        }
-        return updated;
-      });
-    } catch (err) {
-      console.error("Failed to compress images for history", err);
-      // Fallback: try to save uncompressed to React state only to avoid crashing
-      setHistoryList(prev => {
-        const filtered = prev.filter(item => item.result !== result);
-        const newItem: HistoryItem = {
-          id: `hist-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-          original,
-          result,
-          timestamp: Date.now()
-        };
-        return [newItem, ...filtered].slice(0, 5);
-      });
-    }
-  };
+    void refreshGenerationHistory();
+  }, [refreshGenerationHistory]);
 
   // Social Media clipboard image writer with elegant fallback
   const handleSocialCopy = async () => {
@@ -1439,6 +1410,7 @@ export default function AutoShowroomPage() {
     };
 
     try {
+      const batchId = crypto.randomUUID();
       const resolvedBg = editMode === "showroom" ? await getBase64Data(backgroundImage) : "";
       const resolvedPlate = await getBase64Data(plateHolderImage);
 
@@ -1463,7 +1435,21 @@ export default function AutoShowroomPage() {
           }
         }, 600);
 
+        let generationJobId: string | null = null;
         try {
+          if (usesPersistentGenerationApi) {
+            if (!supabase || !user) throw new Error("Log opnieuw in om deze batch in Supabase op te slaan.");
+            generationJobId = await createGenerationJob({
+              client: supabase,
+              userId: user.id,
+              batchId,
+              editMode,
+              imageSize,
+              occasionId: itemToProcess.occasionId,
+              imageIndex: itemToProcess.imageIndex,
+              sourceLabel: itemToProcess.name,
+            });
+          }
           const resolvedCar = await getBase64Data(itemToProcess.preview);
 
           const response = await fetch(generationEndpoint, {
@@ -1479,7 +1465,8 @@ export default function AutoShowroomPage() {
               imageSize,
               aspectRatio: "16:9",
               editMode,
-              customPrompt
+              customPrompt,
+              ...(generationJobId ? { jobId: generationJobId } : {}),
             })
           });
 
@@ -1488,6 +1475,9 @@ export default function AutoShowroomPage() {
 
           if (!response.ok || data.error) {
             throw new Error(data.error || "Fout tijdens de renderfase.");
+          }
+          if (usesPersistentGenerationApi && !data.persisted) {
+            throw new Error("Het batchresultaat is niet bevestigd als opgeslagen in Supabase.");
           }
 
           // Complete item with success
@@ -1498,14 +1488,12 @@ export default function AutoShowroomPage() {
                   status: "success" as const,
                   progress: 100,
                   resultImage: data.image,
+                  generationJobId: generationJobId ?? undefined,
                   savedToKan: false,
                   saveError: undefined,
                 }
               : it
           ));
-
-          // Save to persistent browser session state
-          addToHistory(itemToProcess.preview, data.image);
 
           // Render active showroom view with the completed result
           setCarImage(itemToProcess.preview);
@@ -1520,6 +1508,13 @@ export default function AutoShowroomPage() {
         } catch (itemErr: any) {
           clearInterval(progressInterval);
           console.error(`Batch item failure at index ${batchIndex}:`, itemErr);
+          if (generationJobId && supabase) {
+            await markGenerationJobFailed(
+              supabase,
+              generationJobId,
+              itemErr.message || "Onbekende batchfout",
+            );
+          }
           setBatchQueue(prev => prev.map((it) =>
             it.id === itemToProcess.id ? {
               ...it, 
@@ -1530,6 +1525,7 @@ export default function AutoShowroomPage() {
           ));
         }
       }));
+      await refreshGenerationHistory();
     } catch (globalErr: any) {
       console.error("Batch queue processing exception:", globalErr);
       setError("Batchverwerking is onderbroken: " + globalErr.message);
@@ -1737,6 +1733,82 @@ if response.status_code == 200 and data.get("success"):
     # Sla de afbeelding op
     # data["image"] bevat de bewerkte base64 string
 `;
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
+        <div className="text-center text-white space-y-4">
+          <RefreshCw className="w-9 h-9 mx-auto animate-spin text-blue-400" />
+          <p className="text-sm font-semibold">Beveiligde Studio-sessie controleren...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!hasSupabaseConfig || !supabase) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-rose-400/30 bg-white p-8 text-center shadow-2xl space-y-4">
+          <ShieldAlert className="w-11 h-11 mx-auto text-rose-600" />
+          <h1 className="text-xl font-bold text-slate-900">Studio-configuratie ontbreekt</h1>
+          <p className="text-sm leading-relaxed text-slate-600">
+            De beveiligde Google-koppeling is niet in deze productieversie opgenomen. Neem contact op met de beheerder.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user || !isGoogleAuthenticated) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-2xl space-y-5">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-600 text-white flex items-center justify-center">
+            <Car className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-2xl font-bold text-slate-900">Smart Car Studio</h1>
+            <p className="text-sm leading-relaxed text-slate-600">
+              Dit subdomein is alleen toegankelijk voor geauthenticeerde Kan Automotive-beheerders.
+            </p>
+          </div>
+          {error && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleGoogleLogin()}
+            disabled={isLoggingIn}
+            className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60 flex items-center justify-center gap-2"
+          >
+            {isLoggingIn ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
+            Inloggen met Google
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isKanAdmin) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-2xl space-y-4">
+          <ShieldAlert className="w-11 h-11 mx-auto text-rose-600" />
+          <h1 className="text-xl font-bold text-slate-900">Geen beheerderstoegang</h1>
+          <p className="text-sm leading-relaxed text-slate-600">
+            Deze Google-account is wel ingelogd, maar is niet als Kan Automotive-beheerder geautoriseerd.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+          >
+            Afmelden
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col font-sans selection:bg-blue-600 selection:text-white bg-slate-50 text-slate-900">
@@ -2815,26 +2887,27 @@ if response.status_code == 200 and data.get("success"):
               <div className="flex justify-between items-center border-b border-slate-100 pb-3">
                 <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                   <RefreshCw className="w-4 h-4 text-blue-600 shrink-0" />
-                  Historie (Huidige Sessie)
+                  Herstelbare Supabase-historie
                 </h3>
-                {historyList.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHistoryList([]);
-                      sessionStorage.removeItem("showroom_history");
-                    }}
-                    className="text-[10px] text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1 transition-all"
-                  >
-                    <Trash2 className="w-3 h-3" /> Historie wissen
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void refreshGenerationHistory()}
+                  disabled={historyLoading}
+                  className="text-[10px] text-blue-600 hover:text-blue-700 disabled:text-slate-400 font-bold flex items-center gap-1 transition-all"
+                >
+                  <RefreshCw className={`w-3 h-3 ${historyLoading ? "animate-spin" : ""}`} /> Vernieuwen
+                </button>
               </div>
 
-              {historyList.length === 0 ? (
+              {historyLoading && historyList.length === 0 ? (
+                <div className="text-center py-6 text-slate-400 text-xs">
+                  <RefreshCw className="w-7 h-7 mx-auto mb-2 animate-spin" />
+                  Opgeslagen resultaten laden...
+                </div>
+              ) : historyList.length === 0 ? (
                 <div className="text-center py-6 text-slate-400 text-xs">
                   <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-40 text-slate-400" />
-                  Nog geen showroom foto&apos;s opgeslagen in deze sessie.
+                  Nog geen generaties veilig in Supabase opgeslagen.
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -2842,29 +2915,39 @@ if response.status_code == 200 and data.get("success"):
                     <div 
                       key={item.id}
                       onClick={() => {
-                        setCarImage(item.original);
+                        if (!item.result) return;
                         setResultImage(item.result);
                         setSuccess(true);
                       }}
-                      className="group cursor-pointer space-y-1.5 p-1 rounded-lg border border-slate-150 hover:border-blue-500 hover:bg-blue-50/10 transition-all text-center relative overflow-hidden"
+                      className={`group space-y-1.5 p-1 rounded-lg border border-slate-150 transition-all text-center relative overflow-hidden ${
+                        item.result ? "cursor-pointer hover:border-blue-500 hover:bg-blue-50/10" : "cursor-default"
+                      }`}
                     >
                       <div className="aspect-[16/9] w-full rounded-md overflow-hidden relative border border-slate-100 bg-slate-50">
-                        <img 
-                          src={item.result} 
-                          alt={`Historie #${index + 1}`} 
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                          <span className="text-[9px] text-white font-bold tracking-wide uppercase px-2 py-0.5 bg-blue-600 rounded">
-                            Bekijken
-                          </span>
-                        </div>
+                        {item.result ? (
+                          <>
+                            <img
+                              src={item.result}
+                              alt={`Opgeslagen generatie #${index + 1}`}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                              <span className="text-[9px] text-white font-bold tracking-wide uppercase px-2 py-0.5 bg-blue-600 rounded">
+                                Bekijken
+                              </span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="h-full flex items-center justify-center px-2 text-[9px] font-bold uppercase text-slate-500">
+                            {item.status === "processing" ? "Wordt verwerkt" : "Mislukt"}
+                          </div>
+                        )}
                       </div>
                       <p className="text-[10px] font-bold text-slate-650 truncate">
-                        Sessie Foto #{historyList.length - index}
+                        {item.sourceLabel || `Generatie #${historyList.length - index}`}
                       </p>
                       <p className="text-[8px] text-slate-400">
-                        {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        {new Date(item.timestamp).toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                       </p>
                     </div>
                   ))}

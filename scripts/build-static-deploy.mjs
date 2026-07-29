@@ -9,6 +9,17 @@ const staging = resolve(tmpdir(), `smart-cardealer-static-${process.pid}`);
 const output = resolve(root, "deploy/.output");
 const template = resolve(root, "deploy/hostinger-static");
 const ignoredNames = new Set([".git", ".next", "node_modules", "deploy"]);
+const publicSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+const publicSupabaseKey = (
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+)?.trim();
+
+if (!publicSupabaseUrl || !publicSupabaseKey) {
+  throw new Error(
+    "Statische productiebuild gestopt: publieke Supabase URL/sleutel ontbreken. Start de build via de beveiligde Kan-configuratie.",
+  );
+}
 
 const copySource = async (source, destination) => cp(source, destination, {
   recursive: true,

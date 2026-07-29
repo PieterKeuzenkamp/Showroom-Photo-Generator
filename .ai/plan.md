@@ -149,3 +149,36 @@ Een vanuit Kan Automotive geopende occasionfoto direct onder de al geldige Kan-a
 - Branch: `main`.
 - Codecommit: `aae918e` — `fix: verwerk Kan occasions als beveiligde batch`.
 - Productiepublicatie is voltooid na een gecontroleerde serverbackup. Een live opslagtest wijzigt occasiondata en wordt alleen uitgevoerd met een expliciet veilige testoccasion.
+
+## 2026-07-29 — Google-toegang en herstelbare Supabase-generaties
+
+### Goal
+
+Smart Car Studio alleen toegankelijk maken voor een ingelogde Google-beheerder en iedere generatie server-side in private Supabase-opslag vastleggen, zodat geslaagde deelresultaten na een onderbroken browsersessie terug te halen zijn.
+
+### Scope
+
+- [ ] Statische productiebuild laten stoppen wanneer de publieke Supabase-browserconfiguratie ontbreekt.
+- [ ] De volledige Studio-interface achter een Google- en Kan-adminsessie plaatsen.
+- [ ] De Gemini-status en generatiegateway alleen na geverifieerde authenticatie beschikbaar maken.
+- [ ] Generatiejobs met status, occasioncontext en foutinformatie in een RLS-beveiligde tabel opslaan.
+- [ ] Gegenereerde beeldbestanden server-side in een private Supabase Storage-bucket bewaren.
+- [ ] Recente deelresultaten en statussen na opnieuw inloggen uit Supabase herstellen.
+- [ ] Browser-`sessionStorage` niet langer als afbeeldingshistorie gebruiken.
+- [ ] De bestaande Kan-batchoverdracht en parallelle terugschrijfactie behouden.
+
+### Security Requirements
+
+- Gemini-, OAuth- en elevated Supabase-secrets blijven buiten browsercode, logs en git.
+- Geen `service_role` in de Studio; de bestaande gebruikers-JWT en RLS zijn de enige datatoegang.
+- Alleen Google-gebruikers met `app_metadata.app_role = admin` krijgen toegang.
+- De Storage-bucket blijft private; de browser gebruikt uitsluitend kortlopende signed URLs.
+- Health- en generatie-endpoints falen zonder geldige adminsessie gesloten met HTTP 401/403.
+
+### Verification
+
+- [ ] Migratie lokaal controleren, toepassen en RLS/Storage-policies via Supabase verifiëren.
+- [ ] Unit/static tests, PHP-syntax, lint, typecontrole en productiebuild uitvoeren.
+- [ ] Productiebuild met geldige publieke Supabase-configuratie maken zonder waarden te tonen.
+- [ ] Gecontroleerde backup, deploy en live auth/configuratiechecks uitvoeren.
+- [ ] Worklogs en handoff bijwerken; code committen en pushen.

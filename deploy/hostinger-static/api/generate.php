@@ -8,8 +8,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 }
 
 $config = studio_config();
-studio_verify_session($config);
+$auth = studio_verify_session($config);
 $body = studio_request_body();
+$jobId = studio_job_id($body['jobId'] ?? null);
+studio_verify_job($config, $auth, $jobId);
 
 $imageSize = $body['imageSize'] ?? '1K';
 $aspectRatio = $body['aspectRatio'] ?? '16:9';
@@ -114,8 +116,35 @@ if ($image === null) {
     studio_json(422, ['error' => 'Het model kon geen bewerkte afbeelding genereren. Controleer de invoerafbeeldingen.']);
 }
 
+try {
+    $resultPath = studio_persist_result(
+        $config,
+        $auth,
+        $jobId,
+        $image['mimeType'],
+        $image['data']
+    );
+} catch (Throwable $persistenceError) {
+    try {
+        $now = gmdate('c');
+        studio_update_job($config, $auth, $jobId, [
+            'status' => 'failed',
+            'error_message' => $persistenceError->getMessage(),
+            'updated_at' => $now,
+            'completed_at' => $now,
+        ]);
+    } catch (Throwable) {
+        // De primaire foutmelding blijft leidend; secrets en providerresponses
+        // worden bewust niet naar de browser of logs doorgestuurd.
+    }
+    studio_json(502, ['error' => 'De afbeelding is gegenereerd, maar kon niet veilig in Supabase worden opgeslagen. Probeer opnieuw.']);
+}
+
 studio_json(200, [
     'success' => true,
+    'persisted' => true,
+    'jobId' => $jobId,
+    'resultPath' => $resultPath,
     'image' => 'data:' . $image['mimeType'] . ';base64,' . $image['data'],
     'message' => $editMode === 'plate-only'
         ? 'Kentekenplaathouder succesvol toegepast met behoud van de originele achtergrond.'

@@ -9,6 +9,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
 
 try {
     $config = studio_config();
+    studio_verify_session($config);
     studio_json(200, [
         'status' => 'ok',
         'imageGenerationConfigured' => !empty($config['GEMINI_API_KEY']),
